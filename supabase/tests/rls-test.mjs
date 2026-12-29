@@ -15,7 +15,8 @@ await db.exec(`
   create function storage.foldername(name text) returns text[] language sql as $$ select string_to_array(name, '/') $$;
 `)
 await db.exec(migration)
-await db.exec(`grant usage on schema public, auth, storage to authenticated; grant all on all tables in schema public to authenticated; revoke update on public.profiles from authenticated; grant update (display_name, role) on public.profiles to authenticated; grant execute on all functions in schema public, auth to authenticated;`)
+await db.exec(`grant usage on schema auth, storage to authenticated; grant execute on all functions in schema auth to authenticated; revoke all on all tables in schema public from authenticated;`)
+await db.exec(readFileSync(new URL("../migrations/002_grants.sql", import.meta.url), "utf8"))
 const COACH='11111111-1111-1111-1111-111111111111', CLIENT='22222222-2222-2222-2222-222222222222', OTHER='33333333-3333-3333-3333-333333333333'
 await db.exec(`insert into auth.users values ('${COACH}','coach@x.io'),('${CLIENT}','client@x.io'),('${OTHER}','other@x.io')`)
 let fails = 0

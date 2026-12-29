@@ -14,7 +14,7 @@ With no Supabase keys, the app runs in **on-device mode**: everything works (lib
 ## Turn on accounts and sharing (Supabase, free tier)
 
 1. Create a project at supabase.com.
-2. SQL Editor → paste `supabase/migrations/001_init.sql` → Run.
+2. SQL Editor (called **Explorer** in newer dashboards) → paste `supabase/migrations/001_init.sql` → Run. Then do the same with `002_grants.sql`.
 3. Authentication → Sign In / Providers → **Email**: keep it enabled and turn **Confirm email** off, then save.
    The app signs in with email + password and sends no emails, because on iPhone an email link opens Safari, and a Safari login doesn't carry over to the Home Screen app.
 4. Copy `.env.example` to `.env.local` and fill in Project URL and anon key (Project Settings → API).
