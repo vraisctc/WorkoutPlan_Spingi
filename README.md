@@ -15,12 +15,12 @@ With no Supabase keys, the app runs in **on-device mode**: everything works (lib
 
 1. Create a project at supabase.com.
 2. SQL Editor → paste `supabase/migrations/001_init.sql` → Run.
-3. Authentication → Emails → **Magic Link** template: make the body show the code, e.g. `Your code: {{ .Token }}`.
-   The app signs in with a 6-digit code instead of a link, because on iPhone a link opens Safari, and a Safari login doesn't carry over to the Home Screen app.
+3. Authentication → Sign In / Providers → **Email**: keep it enabled and turn **Confirm email** off, then save.
+   The app signs in with email + password and sends no emails, because on iPhone an email link opens Safari, and a Safari login doesn't carry over to the Home Screen app.
 4. Copy `.env.example` to `.env.local` and fill in Project URL and anon key (Project Settings → API).
 5. Sign in, open **You**, set **I am a coach**. The Clients tab appears.
 
-Free-tier email sending is rate-limited (a few emails per hour). For real clients, add your own SMTP under Authentication → SMTP Settings.
+There is no "forgot password" flow yet: that needs email sending, which on Supabase means setting up your own SMTP first.
 
 ## Deploy (Vercel)
 

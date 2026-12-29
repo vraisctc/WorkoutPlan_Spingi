@@ -3,71 +3,80 @@ import { ErrorNote } from '../components/Page'
 import { supabase } from '../lib/supabase'
 
 /**
- * Email one-time code sign-in. A code (not a magic link) is used on purpose: on iPhone a link
- * opens Safari, whose login does not carry over to the app installed on the Home Screen.
+ * Email + password sign-in. No email links involved: on iPhone a link opens Safari,
+ * whose login does not carry over to the app installed on the Home Screen.
+ * Requires "Confirm email" to be off in Supabase (Authentication → Sign In / Providers → Email).
  */
 export default function Login({ reason }: { reason?: string }) {
+  const [mode, setMode] = useState<'signin' | 'signup'>('signin')
   const [email, setEmail] = useState('')
-  const [code, setCode] = useState('')
-  const [sent, setSent] = useState(false)
+  const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
+  const [note, setNote] = useState('')
+  const signup = mode === 'signup'
 
-  const run = async (fn: () => Promise<{ error: Error | null }>) => {
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault()
     setBusy(true)
     setError(null)
-    const { error } = await fn()
+    setNote('')
+    const auth = supabase!.auth
+    const r = signup
+      ? await auth.signUp({ email: email.trim(), password })
+      : await auth.signInWithPassword({ email: email.trim(), password })
     setBusy(false)
-    if (error) setError(error)
-    return !error
+    if (r.error) return setError(friendly(r.error.message))
+    // With email confirmation still on in Supabase, sign-up returns no session.
+    if (signup && !r.data.session) setNote('Account created, but Supabase is waiting for email confirmation. Ask your coach to turn off "Confirm email".')
   }
 
   return (
     <div className="pt-safe mx-auto flex min-h-full max-w-sm flex-col justify-center px-6 pb-16">
       <p className="label">Coach</p>
-      <h1 className="mt-1 text-3xl font-bold tracking-tight">Train smarter.</h1>
+      <h1 className="mt-1 text-3xl font-bold tracking-tight">{signup ? 'Create your account.' : 'Train smarter.'}</h1>
       <p className="mt-2 text-dim">{reason ?? 'Build programs, share them with clients, log every set.'}</p>
-      {!sent ? (
-        <form
-          className="mt-8"
-          onSubmit={async (e) => {
-            e.preventDefault()
-            if (await run(() => supabase!.auth.signInWithOtp({ email, options: { shouldCreateUser: true } }))) setSent(true)
-          }}
-        >
-          <label className="label" htmlFor="email">Email</label>
-          <input id="email" className="field mt-1" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
-          <button className="btn btn-accent mt-3 w-full" disabled={busy}>
-            Email me a code
-          </button>
-        </form>
-      ) : (
-        <form
-          className="mt-8"
-          onSubmit={async (e) => {
-            e.preventDefault()
-            await run(() => supabase!.auth.verifyOtp({ email, token: code.trim(), type: 'email' }))
-          }}
-        >
-          <label className="label" htmlFor="code">Code sent to {email}</label>
-          <input
-            id="code"
-            className="field mt-1 text-center font-mono text-2xl tracking-[0.4em]"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            required
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-          />
-          <button className="btn btn-accent mt-3 w-full" disabled={busy}>
-            Sign in
-          </button>
-          <button type="button" className="btn btn-ghost mt-1 w-full text-sm" onClick={() => setSent(false)}>
-            Use a different email
-          </button>
-        </form>
-      )}
+
+      <form className="mt-8" onSubmit={submit}>
+        <label className="label" htmlFor="email">Email</label>
+        <input id="email" className="field mt-1" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+        <label className="label mt-3 block" htmlFor="password">Password</label>
+        <input
+          id="password"
+          className="field mt-1"
+          type="password"
+          autoComplete={signup ? 'new-password' : 'current-password'}
+          minLength={signup ? 8 : undefined}
+          required
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+        {signup && <p className="mt-1 text-xs text-faint">At least 8 characters.</p>}
+        <button className="btn btn-accent mt-4 w-full" disabled={busy}>
+          {busy ? '…' : signup ? 'Create account' : 'Sign in'}
+        </button>
+      </form>
+
+      <button
+        type="button"
+        className="btn btn-ghost mt-2 w-full text-sm"
+        onClick={() => {
+          setMode(signup ? 'signin' : 'signup')
+          setError(null)
+          setNote('')
+        }}
+      >
+        {signup ? 'I already have an account' : 'New here? Create an account'}
+      </button>
+      {note && <p className="mt-3 rounded-md bg-floor px-3 py-2 text-sm text-dim">{note}</p>}
       <ErrorNote error={error} />
     </div>
   )
+}
+
+function friendly(msg: string) {
+  if (/invalid login credentials/i.test(msg)) return 'Wrong email or password.'
+  if (/already registered/i.test(msg)) return 'That email already has an account. Sign in instead.'
+  if (/email not confirmed/i.test(msg)) return 'This account is waiting for email confirmation. Turn off "Confirm email" in Supabase.'
+  return msg
 }
