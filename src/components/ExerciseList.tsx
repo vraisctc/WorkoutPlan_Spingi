@@ -1,25 +1,32 @@
 import { useDeferredValue, useMemo, useState } from 'react'
-import { facets, searchExercises } from '../lib/exercises'
+import { facets, hasMotion, searchExercises } from '../lib/exercises'
 import { useExercises } from '../lib/hooks'
 import type { Exercise } from '../lib/types'
 import { ExerciseMedia } from './ExerciseMedia'
+import { Skeleton } from './Page'
 
 const PAGE = 40
+// Gym-floor equipment first in the dropdown; the rest follow alphabetically.
+const FEATURED = ['Machine', 'Cable Machine', 'Smith Machine', 'Barbell', 'Dumbbell', 'Kettlebell', 'Bodyweight']
 
-/** Search + filters + list, shared by the Library tab and the "add exercise" picker. */
+/** Search + two dropdown filters + list. Shared by the Library tab and the "add exercise" sheet. */
 export function ExerciseList({ onPick, picked }: { onPick: (e: Exercise) => void; picked?: Set<string> }) {
-  const { all, mediaBase, isLoading, error } = useExercises()
+  const { all, isLoading, error } = useExercises()
   const [q, setQ] = useState('')
-  const [muscle, setMuscle] = useState<string>()
-  const [equipment, setEquipment] = useState<string>()
-  const [animatedOnly, setAnimatedOnly] = useState(false)
+  const [muscle, setMuscle] = useState('')
+  const [equipment, setEquipment] = useState('')
   const [limit, setLimit] = useState(PAGE)
   const dq = useDeferredValue(q)
   const f = useMemo(() => facets(all), [all])
-  const results = useMemo(
-    () => searchExercises(all, { q: dq, muscle, equipment, animatedOnly }),
-    [all, dq, muscle, equipment, animatedOnly],
+  const equipmentOptions = useMemo(
+    () => [...FEATURED.filter((x) => f.equipment.includes(x)), ...f.equipment.filter((x) => !FEATURED.includes(x))],
+    [f.equipment],
   )
+  const results = useMemo(
+    () => searchExercises(all, { q: dq, muscle: muscle || undefined, equipment: equipment || undefined }),
+    [all, dq, muscle, equipment],
+  )
+  const reset = () => setLimit(PAGE)
 
   if (error) return <p className="py-8 text-dim">Could not load exercises. Check your connection and reload.</p>
 
@@ -28,60 +35,63 @@ export function ExerciseList({ onPick, picked }: { onPick: (e: Exercise) => void
       <input
         className="field"
         type="search"
-        placeholder={`Search ${all.length || ''} exercises`}
+        placeholder={all.length ? `Search ${all.length.toLocaleString()} exercises` : 'Search exercises'}
         value={q}
         onChange={(e) => {
           setQ(e.target.value)
-          setLimit(PAGE)
+          reset()
         }}
       />
-      <ChipRow label="Equipment" values={f.equipment} value={equipment} onChange={setEquipment} featured={['Machine', 'Cable Machine', 'Barbell', 'Dumbbell', 'Bodyweight']} />
-      <ChipRow label="Muscle" values={f.muscles} value={muscle} onChange={setMuscle} />
-      <div className="mt-2 flex items-center justify-between">
-        <span className="label">{isLoading ? 'Loading' : `${results.length} results`}</span>
-        <button className="chip" aria-pressed={animatedOnly} onClick={() => setAnimatedOnly(!animatedOnly)}>
-          Animated only
-        </button>
+      <div className="mt-3 grid grid-cols-2 gap-3">
+        <label>
+          <span className="label">Equipment</span>
+          <select className="field mt-1" value={equipment} onChange={(e) => (setEquipment(e.target.value), reset())}>
+            <option value="">All equipment</option>
+            {equipmentOptions.map((v) => (
+              <option key={v}>{v}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          <span className="label">Muscle</span>
+          <select className="field mt-1" value={muscle} onChange={(e) => (setMuscle(e.target.value), reset())}>
+            <option value="">All muscles</option>
+            {f.muscles.map((v) => (
+              <option key={v}>{v}</option>
+            ))}
+          </select>
+        </label>
       </div>
-      <ul className="mt-2 flex flex-col">
-        {results.slice(0, limit).map((e) => (
-          <li key={e.id}>
-            <button className="flex w-full items-center gap-3 py-2 text-left active:opacity-70" onClick={() => onPick(e)}>
-              <ExerciseMedia exercise={e} mediaBase={mediaBase} className="h-14 w-14 shrink-0" animate={false} />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate font-medium">{e.name}</span>
-                <span className="block truncate text-[13px] text-dim">
-                  {[e.primary.join(', '), e.equipment.join(', ')].filter(Boolean).join(' · ')}
+      <p className="label mt-4 mb-2">{isLoading ? 'Loading…' : `${results.length.toLocaleString()} results`}</p>
+      {isLoading ? (
+        <Skeleton rows={6} height={72} />
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {results.slice(0, limit).map((e) => (
+            <li key={e.id}>
+              <button className="glass flex h-[72px] w-full items-center gap-3 px-2.5 text-left active:opacity-75" onClick={() => onPick(e)}>
+                <ExerciseMedia exercise={e} variant="thumb" className="h-[54px] w-[54px] shrink-0" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-semibold">{e.name}</span>
+                  <span className="block truncate text-[14px] text-dim">
+                    {[e.primary.join(', '), e.equipment.join(', ')].filter(Boolean).join(' · ')}
+                  </span>
                 </span>
-              </span>
-              {picked?.has(e.id) && <span className="font-mono text-xs text-accent">ADDED</span>}
-            </button>
-          </li>
-        ))}
-      </ul>
+                {picked?.has(e.id) ? (
+                  <span className="label pr-1 text-chalk">Added</span>
+                ) : (
+                  hasMotion(e) && <span className="label pr-1" title="Animated demo">▶</span>
+                )}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       {results.length > limit && (
-        <button className="btn mt-2 w-full" onClick={() => setLimit(limit + PAGE * 2)}>
+        <button className="btn mt-3 w-full" onClick={() => setLimit(limit + PAGE * 2)}>
           Show more
         </button>
       )}
-    </div>
-  )
-}
-
-function ChipRow(props: { label: string; values: string[]; value?: string; onChange: (v?: string) => void; featured?: string[] }) {
-  const ordered = props.featured
-    ? [...props.featured.filter((v) => props.values.includes(v)), ...props.values.filter((v) => !props.featured!.includes(v))]
-    : props.values
-  return (
-    <div className="no-scrollbar -mx-4 mt-3 flex gap-2 overflow-x-auto px-4" role="group" aria-label={props.label}>
-      <button className="chip" aria-pressed={!props.value} onClick={() => props.onChange(undefined)}>
-        All {props.label.toLowerCase()}
-      </button>
-      {ordered.map((v) => (
-        <button key={v} className="chip" aria-pressed={props.value === v} onClick={() => props.onChange(props.value === v ? undefined : v)}>
-          {v}
-        </button>
-      ))}
     </div>
   )
 }

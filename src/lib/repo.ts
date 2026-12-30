@@ -1,9 +1,9 @@
 // One data API for the pages. Cloud mode (Supabase configured): server is the source
-// of truth, Dexie caches it for offline use and queues workout logs. Local mode: Dexie only.
+// of truth, Dexie caches it so screens render instantly and offline. Local mode: Dexie only.
 import { db } from './db'
 import { supabase } from './supabase'
 import { enqueue, flushOutbox, logRow, sessionRow, type SyncClient } from './sync'
-import type { CustomExercise, Profile, Program, SetLog, WorkoutSession } from './types'
+import type { CustomExercise, Friend, Profile, SetLog, Workout, WorkoutSession } from './types'
 import { uid } from './util'
 
 export const LOCAL_USER = 'local'
@@ -21,109 +21,109 @@ function must<T>(r: { data: T | null; error: { message: string } | null }): T {
   return r.data as T
 }
 
-// ───────── Programs ─────────
+// ───────── Workouts ─────────
 
-type ProgramRow = {
+/** Embed the owner through the owner_id FK; a bare `profiles(...)` is ambiguous (shares also link them). */
+const WORKOUT_SELECT = '*, owner:profiles!owner_id(display_name)'
+
+type WorkoutRow = {
   id: string
   owner_id: string
   title: string
   description: string
-  days: Program['days']
-  source_program_id: string | null
+  weekdays: number[] | null
+  items: Workout['items'] | null
+  source_workout_id: string | null
   updated_at: string
   owner?: { display_name: string } | null
 }
 
-const fromRow = (r: ProgramRow, me: string): Program => ({
+const fromRow = (r: WorkoutRow, me: string): Workout => ({
   id: r.id,
   ownerId: r.owner_id,
   title: r.title,
   description: r.description,
-  days: r.days ?? [],
-  sourceProgramId: r.source_program_id,
+  weekdays: r.weekdays ?? [],
+  items: r.items ?? [],
+  sourceWorkoutId: r.source_workout_id,
   updatedAt: r.updated_at,
-  assigned: r.owner_id !== me,
+  sharedWithMe: r.owner_id !== me,
   ownerName: r.owner?.display_name,
 })
 
-export async function listPrograms(): Promise<Program[]> {
-  if (supabase) {
-    try {
-      const me = await currentUserId()
-      const rows = must(
-        await supabase.from('programs').select('*, owner:profiles(display_name)').order('updated_at', { ascending: false }),
-      ) as ProgramRow[]
-      const list = rows.map((r) => fromRow(r, me))
-      await db.transaction('rw', db.programs, async () => {
-        await db.programs.clear()
-        await db.programs.bulkPut(list)
-      })
-      return list
-    } catch (e) {
-      if (navigator.onLine) throw e
-    }
-  }
-  return db.programs.orderBy('updatedAt').reverse().toArray()
-}
+const byRecent = (a: Workout, b: Workout) => b.updatedAt.localeCompare(a.updatedAt)
 
-export async function getProgram(id: string): Promise<Program | undefined> {
+/** What the device already has: render this first, then refresh with `listWorkouts`. */
+export const cachedWorkouts = async () => (await db.workouts.toArray()).sort(byRecent)
+
+export async function listWorkouts(): Promise<Workout[]> {
   if (supabase && navigator.onLine) {
     const me = await currentUserId()
-    const r = await supabase.from('programs').select('*, owner:profiles(display_name)').eq('id', id).maybeSingle()
-    if (!r.error && r.data) {
-      const p = fromRow(r.data as ProgramRow, me)
-      await db.programs.put(p)
-      return p
-    }
+    const rows = must(await supabase.from('workouts').select(WORKOUT_SELECT).order('updated_at', { ascending: false })) as WorkoutRow[]
+    const list = rows.map((r) => fromRow(r, me))
+    await db.transaction('rw', db.workouts, async () => {
+      await db.workouts.clear()
+      await db.workouts.bulkPut(list)
+    })
+    return list
   }
-  return db.programs.get(id)
+  return cachedWorkouts()
 }
 
-export async function saveProgram(p: Program): Promise<Program> {
-  const next = { ...p, updatedAt: new Date().toISOString() }
+export async function getWorkout(id: string): Promise<Workout | null> {
+  if (supabase && navigator.onLine) {
+    const me = await currentUserId()
+    const r = await supabase.from('workouts').select(WORKOUT_SELECT).eq('id', id).maybeSingle()
+    if (r.error && !(await db.workouts.get(id))) throw new Error(r.error.message)
+    if (r.data) {
+      const w = fromRow(r.data as WorkoutRow, me)
+      await db.workouts.put(w)
+      return w
+    }
+  }
+  return (await db.workouts.get(id)) ?? null
+}
+
+export async function saveWorkout(w: Workout): Promise<Workout> {
+  const next = { ...w, updatedAt: new Date().toISOString() }
   if (supabase) {
     must(
-      await supabase.from('programs').upsert({
+      await supabase.from('workouts').upsert({
         id: next.id,
         owner_id: next.ownerId,
         title: next.title,
         description: next.description,
-        days: next.days,
-        source_program_id: next.sourceProgramId ?? null,
+        weekdays: next.weekdays,
+        items: next.items,
+        source_workout_id: next.sourceWorkoutId ?? null,
         updated_at: next.updatedAt,
       }),
     )
   }
-  await db.programs.put(next)
+  await db.workouts.put(next)
   return next
 }
 
-export async function deleteProgram(id: string) {
-  if (supabase) must(await supabase.from('programs').delete().eq('id', id))
-  await db.programs.delete(id)
+export async function deleteWorkout(id: string) {
+  if (supabase) must(await supabase.from('workouts').delete().eq('id', id))
+  await db.workouts.delete(id)
 }
 
-export async function newProgram(title = 'New program'): Promise<Program> {
-  return saveProgram({
-    id: uid(),
-    ownerId: await currentUserId(),
-    title,
-    description: '',
-    days: [{ id: uid(), name: 'Day 1', weekdays: [], items: [] }],
-    updatedAt: '',
-  })
+/** A new, unsaved workout. Nothing is stored until `saveWorkout`. */
+export async function draftWorkout(title = ''): Promise<Workout> {
+  return { id: uid(), ownerId: await currentUserId(), title, description: '', weekdays: [], items: [], updatedAt: '' }
 }
 
-/** Copy any readable program (assigned or shared) into one the user owns and can edit. */
-export async function copyProgram(src: Program, title = src.title): Promise<Program> {
-  const remap = <T extends { id: string }>(x: T) => ({ ...x, id: uid() })
-  return saveProgram({
+/** Copy a workout (shared with you, or from a link) into one you own and can edit. */
+export async function copyWorkout(src: Workout, title = src.title): Promise<Workout> {
+  return saveWorkout({
     id: uid(),
     ownerId: await currentUserId(),
     title,
     description: src.description,
-    days: src.days.map((d) => ({ ...remap(d), items: d.items.map(remap) })),
-    sourceProgramId: supabase ? src.id : null,
+    weekdays: src.weekdays,
+    items: src.items.map((i) => ({ ...i, id: uid() })),
+    sourceWorkoutId: supabase ? src.id : null,
     updatedAt: '',
   })
 }
@@ -142,6 +142,8 @@ type CustomRow = {
 
 const videoUrl = (path: string | null) =>
   path && supabase ? supabase.storage.from('exercise-videos').getPublicUrl(path).data.publicUrl : null
+
+export const cachedCustomExercises = () => db.customExercises.toArray()
 
 export async function listCustomExercises(): Promise<CustomExercise[]> {
   if (supabase && navigator.onLine) {
@@ -165,7 +167,7 @@ export async function listCustomExercises(): Promise<CustomExercise[]> {
       /* fall back to cache */
     }
   }
-  return db.customExercises.toArray()
+  return cachedCustomExercises()
 }
 
 export const MAX_VIDEO_MB = 50
@@ -264,7 +266,7 @@ export async function pullHistory() {
   ])
   if (s.data)
     await db.sessions.bulkPut(
-      s.data.map((r) => ({ id: r.id, programId: r.program_id, dayId: r.day_id, dayName: r.day_name, startedAt: r.started_at, finishedAt: r.finished_at })),
+      s.data.map((r) => ({ id: r.id, workoutId: r.workout_id, title: r.day_name ?? '', startedAt: r.started_at, finishedAt: r.finished_at })),
     )
   if (l.data)
     await db.logs.bulkPut(
@@ -272,7 +274,7 @@ export async function pullHistory() {
     )
 }
 
-// ───────── Profile, coaching & sharing (cloud only) ─────────
+// ───────── Profile, friends & sharing (cloud only) ─────────
 
 function cloud() {
   if (!supabase) throw new Error('Connect a Supabase project to use accounts and sharing.')
@@ -282,18 +284,13 @@ function cloud() {
 export async function getProfile(): Promise<Profile | null> {
   if (!supabase) return null
   const me = await currentUserId()
-  const r = must(await supabase.from('profiles').select('*').eq('id', me).single()) as {
-    id: string
-    display_name: string
-    role: Profile['role']
-    coach_id: string | null
-  }
-  return { id: r.id, displayName: r.display_name, role: r.role, coachId: r.coach_id }
+  const r = must(await supabase.from('profiles').select('id, display_name').eq('id', me).single()) as { id: string; display_name: string }
+  return { id: r.id, displayName: r.display_name }
 }
 
-export async function updateProfile(p: Pick<Profile, 'displayName' | 'role'>) {
+export async function updateProfile(p: Pick<Profile, 'displayName'>) {
   const me = await currentUserId()
-  must(await cloud().from('profiles').update({ display_name: p.displayName, role: p.role }).eq('id', me))
+  must(await cloud().from('profiles').update({ display_name: p.displayName }).eq('id', me))
 }
 
 export async function createInvite(): Promise<string> {
@@ -305,47 +302,40 @@ export async function acceptInvite(code: string) {
   must(await cloud().rpc('accept_invite', { invite_code: code }))
 }
 
-export interface ClientInfo {
-  id: string
-  displayName: string
-}
-
-export async function listClients(): Promise<ClientInfo[]> {
+export async function listFriends(): Promise<Friend[]> {
   const me = await currentUserId()
-  const rows = must(await cloud().from('profiles').select('id, display_name').eq('coach_id', me).order('display_name')) as {
-    id: string
-    display_name: string
+  const rows = must(await cloud().from('friendships').select('friend:profiles!friend_id(id, display_name)').eq('user_id', me)) as unknown as {
+    friend: { id: string; display_name: string } | null
   }[]
-  return rows.map((r) => ({ id: r.id, displayName: r.display_name || 'Unnamed client' }))
+  return rows
+    .flatMap((r) => (r.friend ? [{ id: r.friend.id, displayName: r.friend.display_name || 'Unnamed' }] : []))
+    .sort((a, b) => a.displayName.localeCompare(b.displayName))
 }
 
-export async function removeClient(id: string) {
-  must(await cloud().rpc('remove_client', { client: id }))
+export async function removeFriend(id: string) {
+  must(await cloud().rpc('remove_friend', { friend: id }))
 }
 
-export async function listAssignments(): Promise<{ programId: string; clientId: string }[]> {
-  const rows = must(await cloud().from('program_assignments').select('program_id, client_id')) as {
-    program_id: string
-    client_id: string
-  }[]
-  return rows.map((r) => ({ programId: r.program_id, clientId: r.client_id }))
+export async function listShares(): Promise<{ workoutId: string; userId: string }[]> {
+  const rows = must(await cloud().from('workout_shares').select('workout_id, user_id')) as { workout_id: string; user_id: string }[]
+  return rows.map((r) => ({ workoutId: r.workout_id, userId: r.user_id }))
 }
 
-export async function setAssigned(programId: string, clientId: string, on: boolean) {
-  const t = cloud().from('program_assignments')
-  must(on ? await t.insert({ program_id: programId, client_id: clientId }) : await t.delete().match({ program_id: programId, client_id: clientId }))
+export async function setShared(workoutId: string, userId: string, on: boolean) {
+  const t = cloud().from('workout_shares')
+  must(on ? await t.insert({ workout_id: workoutId, user_id: userId }) : await t.delete().match({ workout_id: workoutId, user_id: userId }))
 }
 
-export async function shareToken(programId: string): Promise<string> {
+export async function shareToken(workoutId: string): Promise<string> {
   const c = cloud()
-  const cur = must(await c.from('programs').select('share_token').eq('id', programId).single()) as { share_token: string | null }
+  const cur = must(await c.from('workouts').select('share_token').eq('id', workoutId).single()) as { share_token: string | null }
   if (cur.share_token) return cur.share_token
   const token = uid()
-  must(await c.from('programs').update({ share_token: token }).eq('id', programId))
+  must(await c.from('workouts').update({ share_token: token }).eq('id', workoutId))
   return token
 }
 
-export async function getSharedProgram(token: string): Promise<Program | null> {
-  const rows = must(await cloud().rpc('get_shared_program', { token })) as ProgramRow[]
+export async function getSharedWorkout(token: string): Promise<Workout | null> {
+  const rows = must(await cloud().rpc('get_shared_workout', { token })) as WorkoutRow[]
   return rows[0] ? fromRow(rows[0], '') : null
 }

@@ -1,20 +1,38 @@
-import type { CustomExercise, Exercise } from './types'
+import type { CustomExercise, Exercise, ExerciseDetails } from './types'
 
 export interface Library {
   version: string
   mediaBase: string
+  gifBase: string
   credits: string[]
   exercises: Exercise[]
 }
 
-let cache: Promise<Library> | null = null
+let libCache: Promise<Library> | null = null
+let detailCache: Promise<Record<string, ExerciseDetails>> | null = null
 
-export function loadLibrary(): Promise<Library> {
-  cache ??= fetch('/data/exercises.json').then((r) => {
-    if (!r.ok) throw new Error('Could not load the exercise library')
-    return r.json() as Promise<Library>
+const getJson = <T,>(url: string, what: string) =>
+  fetch(url).then((r) => {
+    if (!r.ok) throw new Error(`Could not load the ${what}`)
+    return r.json() as Promise<T>
   })
-  return cache
+
+/** The searchable list (precached by the service worker, so instant after the first visit). */
+export function loadLibrary(): Promise<Library> {
+  libCache ??= getJson<Library>('/data/exercises.json', 'exercise library').catch((e) => {
+    libCache = null
+    throw e
+  })
+  return libCache
+}
+
+/** Instructions and extra facts, only needed on detail pages. */
+export function loadDetails(): Promise<Record<string, ExerciseDetails>> {
+  detailCache ??= getJson<Record<string, ExerciseDetails>>('/data/details.json', 'exercise details').catch((e) => {
+    detailCache = null
+    throw e
+  })
+  return detailCache
 }
 
 export const CUSTOM_PREFIX = 'custom:'
@@ -27,16 +45,14 @@ export function customToExercise(c: CustomExercise): Exercise {
     primary: c.primary,
     secondary: [],
     equipment: c.equipment,
-    pattern: [],
     category: 'Custom',
     difficulty: '',
-    mechanic: null,
-    force: null,
-    instructions: c.instructions,
     frames: [],
     video: c.videoUrl ?? undefined,
   }
 }
+
+export const hasMotion = (e: Exercise) => !!(e.gif || e.video || e.frames.length > 1)
 
 const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[^a-z0-9 ]+/g, ' ')
 
@@ -44,17 +60,15 @@ export interface Filters {
   q: string
   muscle?: string
   equipment?: string
-  animatedOnly?: boolean
 }
 
-/** Token match over name, aliases, muscles and equipment; name hits rank first. */
+/** Token match over name, aliases, muscles and equipment; name hits rank first, then animated ones. */
 export function searchExercises(list: Exercise[], f: Filters): Exercise[] {
   const tokens = norm(f.q).split(' ').filter(Boolean)
   const scored: [number, Exercise][] = []
   for (const e of list) {
     if (f.muscle && !e.primary.includes(f.muscle) && !e.secondary.includes(f.muscle)) continue
     if (f.equipment && !e.equipment.includes(f.equipment)) continue
-    if (f.animatedOnly && !e.frames.length && !e.video) continue
     let score = 0
     if (tokens.length) {
       const name = norm(e.name)
@@ -67,7 +81,9 @@ export function searchExercises(list: Exercise[], f: Filters): Exercise[] {
       }
       if (!ok) continue
     }
-    if (e.frames.length || e.video) score += 0.5
+    if (e.category === 'Custom') score += 2
+    if (e.gif || e.video) score += 1
+    else if (e.frames.length) score += 0.5
     if (f.muscle && e.primary.includes(f.muscle)) score += 0.5
     scored.push([score, e])
   }
@@ -78,7 +94,7 @@ export function facets(list: Exercise[]) {
   const count = (pick: (e: Exercise) => string[]) => {
     const m = new Map<string, number>()
     list.forEach((e) => pick(e).forEach((x) => m.set(x, (m.get(x) ?? 0) + 1)))
-    return [...m.entries()].sort((a, b) => b[1] - a[1]).map((x) => x[0])
+    return [...m.keys()].sort((a, b) => a.localeCompare(b))
   }
   return { muscles: count((e) => e.primary), equipment: count((e) => e.equipment) }
 }

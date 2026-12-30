@@ -1,6 +1,7 @@
 import type { Session } from '@supabase/supabase-js'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { db } from './db'
 import { getProfile, pullHistory, syncNow } from './repo'
 import { supabase } from './supabase'
 import type { Profile } from './types'
@@ -10,10 +11,9 @@ interface AuthState {
   ready: boolean
   session: Session | null
   profile: Profile | null
-  isCoach: boolean
 }
 
-const Ctx = createContext<AuthState>({ cloud: false, ready: true, session: null, profile: null, isCoach: true })
+const Ctx = createContext<AuthState>({ cloud: false, ready: true, session: null, profile: null })
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null)
@@ -26,9 +26,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSession(data.session)
       setReady(true)
     })
-    const { data } = supabase.auth.onAuthStateChange((_e, s) => {
+    const { data } = supabase.auth.onAuthStateChange((event, s) => {
       setSession(s)
-      qc.invalidateQueries()
+      if (event === 'SIGNED_OUT') {
+        // Another person may sign in on this phone next: drop the cached data.
+        void Promise.all([db.workouts.clear(), db.customExercises.clear(), db.sessions.clear(), db.logs.clear(), db.active.clear()])
+        qc.clear()
+      } else if (event === 'SIGNED_IN') {
+        qc.invalidateQueries()
+      }
     })
     return () => data.subscription.unsubscribe()
   }, [qc])
@@ -48,14 +54,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const profile = useQuery({ queryKey: ['profile', session?.user.id], queryFn: getProfile, enabled: !!session })
 
-  const value: AuthState = {
-    cloud: !!supabase,
-    ready: ready && (!session || !profile.isLoading),
-    session,
-    profile: profile.data ?? null,
-    // On-device mode: one person is both coach and athlete.
-    isCoach: !supabase || profile.data?.role === 'coach',
-  }
+  const value: AuthState = { cloud: !!supabase, ready, session, profile: profile.data ?? null }
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
 

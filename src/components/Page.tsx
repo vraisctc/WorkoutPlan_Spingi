@@ -1,19 +1,41 @@
 import type { ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 
-export function Page({ title, back, action, children }: { title: ReactNode; back?: boolean; action?: ReactNode; children: ReactNode }) {
+/**
+ * Every screen uses this frame, so titles, padding and the scroll area line up across tabs:
+ * a 56px top bar (back button / actions) and a large display title under it.
+ * Content scrolls under the floating nav; the bottom padding keeps the last row reachable.
+ */
+export function Page({
+  title,
+  back,
+  action,
+  children,
+  compact,
+}: {
+  title: ReactNode
+  back?: boolean
+  action?: ReactNode
+  children: ReactNode
+  /** Title in the top bar instead of the large heading (detail screens). */
+  compact?: boolean
+}) {
   const nav = useNavigate()
   return (
-    <div className="mx-auto max-w-xl px-4 pb-32">
-      <header className="pt-safe sticky top-0 z-20 -mx-4 flex items-center gap-2 bg-ink/95 px-4 pb-2 backdrop-blur">
-        {back && (
-          <button className="btn btn-ghost -ml-3 px-3" onClick={() => (history.length > 1 ? nav(-1) : nav('/'))} aria-label="Back">
-            ‹ Back
-          </button>
-        )}
-        <h1 className="min-w-0 flex-1 truncate text-[22px] font-bold tracking-tight">{title}</h1>
-        {action}
+    <div className="page-in mx-auto min-h-dvh max-w-xl px-4 pb-[calc(var(--nav-h)+env(safe-area-inset-bottom)+48px)]">
+      <header className="pt-safe sticky top-0 z-20 -mx-4 px-4">
+        <div className="absolute inset-0 -z-10 bg-gradient-to-b from-ink via-ink/85 to-transparent" />
+        <div className="flex h-14 items-center gap-2">
+          {back && (
+            <button className="btn btn-ghost btn-sm -ml-3" onClick={() => (history.length > 1 ? nav(-1) : nav('/'))} aria-label="Back">
+              ‹ Back
+            </button>
+          )}
+          {compact ? <h1 className="min-w-0 flex-1 truncate text-lg font-semibold">{title}</h1> : <span className="flex-1" />}
+          {action}
+        </div>
       </header>
+      {!compact && <h1 className="display mb-4 truncate text-[34px]">{title}</h1>}
       {children}
     </div>
   )
@@ -21,14 +43,29 @@ export function Page({ title, back, action, children }: { title: ReactNode; back
 
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return (
-    <div className="py-12 text-center">
-      <p className="font-semibold">{title}</p>
-      {children && <div className="mt-2 text-sm text-dim">{children}</div>}
+    <div className="glass px-5 py-10 text-center">
+      <p className="text-lg font-semibold">{title}</p>
+      {children && <div className="mt-2 text-dim">{children}</div>}
     </div>
   )
 }
 
 export function ErrorNote({ error }: { error: unknown }) {
   if (!error) return null
-  return <p className="mt-3 rounded-md bg-warn/15 px-3 py-2 text-sm text-warn">{error instanceof Error ? error.message : String(error)}</p>
+  return (
+    <p role="alert" className="mt-3 rounded-[12px] bg-warn/15 px-4 py-3 text-[15px] text-warn">
+      {error instanceof Error ? error.message : String(error)}
+    </p>
+  )
+}
+
+/** Placeholder rows while the first load runs, sized like the real content so nothing jumps. */
+export function Skeleton({ rows = 3, height = 84 }: { rows?: number; height?: number }) {
+  return (
+    <div className="flex flex-col gap-3" aria-hidden>
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="glass animate-pulse opacity-60" style={{ height }} />
+      ))}
+    </div>
+  )
 }

@@ -14,16 +14,17 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
   }, [open, onClose])
   if (!open) return null
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/55" onClick={onClose}>
       <div
         role="dialog"
         aria-label={title}
-        className="sheet pb-safe flex max-h-[92dvh] w-full max-w-xl flex-col rounded-t-xl bg-floor"
+        className="sheet glass-strong pb-safe flex max-h-[92dvh] w-full max-w-xl flex-col rounded-t-[22px]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-4 pt-3 pb-2">
-          <h2 className="text-base font-semibold">{title}</h2>
-          <button className="btn btn-ghost -mr-2 px-2 py-1" onClick={onClose}>
+        <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-white/20" />
+        <div className="flex items-center justify-between px-4 pt-2 pb-2">
+          <h2 className="text-lg font-semibold">{title}</h2>
+          <button className="btn btn-ghost btn-sm -mr-3" onClick={onClose}>
             Done
           </button>
         </div>

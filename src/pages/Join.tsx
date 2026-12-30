@@ -1,11 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { Empty, ErrorNote, Page } from '../components/Page'
-import { acceptInvite, copyProgram, getSharedProgram } from '../lib/repo'
-import { summary } from './Programs'
+import { Empty, ErrorNote, Page, Skeleton } from '../components/Page'
+import { ItemLine, exerciseCount } from '../components/WorkoutBits'
+import { copyWorkout, getSharedWorkout } from '../lib/repo'
+import { acceptInvite } from '../lib/repo'
+import { estimateMinutes, weekdayLabel } from '../lib/util'
 
-/** /join/:code — link the signed-in user to the coach who made the invite. */
+/** /join/:code — become friends with whoever made the invite. */
 export function Join() {
   const { code } = useParams()
   const nav = useNavigate()
@@ -14,7 +16,7 @@ export function Join() {
     mutationFn: () => acceptInvite(code!),
     onSuccess: () => {
       qc.invalidateQueries()
-      setTimeout(() => nav('/programs', { replace: true }), 1200)
+      setTimeout(() => nav('/friends', { replace: true }), 1200)
     },
   })
   useEffect(() => {
@@ -22,47 +24,50 @@ export function Join() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [code])
   return (
-    <Page title="Join your coach">
-      {join.isPending && <p className="mt-6 text-dim">Connecting…</p>}
-      {join.isSuccess && <Empty title="You're connected">Programs your coach assigns will appear under Programs.</Empty>}
+    <Page title="Join a friend">
+      {join.isPending && <p className="text-dim">Connecting…</p>}
+      {join.isSuccess && <Empty title="You're friends now">Workouts they share with you appear under Workouts.</Empty>}
       <ErrorNote error={join.error} />
     </Page>
   )
 }
 
-/** /import/:token — save a copy of a shared program. */
-export function ImportProgram() {
+/** /import/:token — save your own copy of a shared workout. */
+export function ImportWorkout() {
   const { token } = useParams()
   const nav = useNavigate()
   const qc = useQueryClient()
-  const shared = useQuery({ queryKey: ['shared', token], queryFn: () => getSharedProgram(token!) })
+  const shared = useQuery({ queryKey: ['shared', token], queryFn: () => getSharedWorkout(token!) })
   const save = useMutation({
-    mutationFn: () => copyProgram(shared.data!),
-    onSuccess: (p) => {
-      qc.invalidateQueries({ queryKey: ['programs'] })
-      nav('/program/' + p.id, { replace: true })
+    mutationFn: () => copyWorkout(shared.data!),
+    onSuccess: (w) => {
+      qc.invalidateQueries({ queryKey: ['workouts'] })
+      nav(`/workouts?w=${w.id}`, { replace: true })
     },
   })
+  const w = shared.data
+  let n = 0
   return (
-    <Page title="Shared program">
+    <Page title="Shared workout">
       <ErrorNote error={shared.error ?? save.error} />
-      {shared.isSuccess && !shared.data && <Empty title="This link no longer works" />}
-      {shared.data && (
-        <div className="mt-4">
-          <p className="text-2xl font-bold">{shared.data.title}</p>
-          <p className="mt-1 font-mono text-xs text-dim">{summary(shared.data)}</p>
-          {shared.data.description && <p className="mt-3 text-dim">{shared.data.description}</p>}
-          <ul className="mt-4 text-sm">
-            {shared.data.days.map((d) => (
-              <li key={d.id} className="py-1">
-                {d.name} <span className="font-mono text-xs text-faint">· {d.items.filter((i) => i.kind === 'exercise').length} exercises</span>
-              </li>
+      {shared.isLoading && <Skeleton rows={3} height={72} />}
+      {shared.isSuccess && !w && <Empty title="This link no longer works" />}
+      {w && (
+        <>
+          <p className="display text-[28px] leading-none">{w.title}</p>
+          <p className="meta mt-1.5">
+            {[w.weekdays.length ? weekdayLabel(w.weekdays) : '', `${exerciseCount(w)} exercises`, `~${estimateMinutes(w.items)} min`].filter(Boolean).join(' · ')}
+          </p>
+          {w.description && <p className="mt-3 text-dim">{w.description}</p>}
+          <ul className="glass mt-4 px-3 py-1">
+            {w.items.map((i) => (
+              <ItemLine key={i.id} item={i} n={i.kind === 'exercise' ? ++n : n} />
             ))}
           </ul>
-          <button className="btn btn-accent mt-6 w-full" onClick={() => save.mutate()} disabled={save.isPending}>
-            Save a copy to my programs
+          <button className="btn btn-primary mt-6 w-full" onClick={() => save.mutate()} disabled={save.isPending}>
+            Save a copy to my workouts
           </button>
-        </div>
+        </>
       )}
     </Page>
   )

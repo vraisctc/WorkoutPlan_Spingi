@@ -13,13 +13,13 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icons/*.png', 'icons/icon.svg'],
+      includeAssets: ['icons/*.png', 'brand/*.webp'],
       manifest: {
-        name: 'Coach — Training Builder',
-        short_name: 'Coach',
-        description: 'Build training programs, share them with clients, and train with animated exercise guides.',
-        theme_color: '#0d0e0b',
-        background_color: '#0d0e0b',
+        name: 'SPINGI',
+        short_name: 'SPINGI',
+        description: 'Build workouts, share them with friends, and train with animated exercise guides.',
+        theme_color: '#07080c',
+        background_color: '#07080c',
         display: 'standalone',
         orientation: 'portrait',
         start_url: '/',
@@ -30,17 +30,39 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,woff2}', 'data/exercises.json'],
+        // Thumbnails (~1,900 files) are cached as you browse, not precached.
+        globPatterns: ['**/*.{js,css,html,woff2}', 'icons/*.png', 'brand/*.webp', 'data/*.json'],
+        globIgnores: ['thumbs/**'],
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         navigateFallback: '/index.html',
+        navigateFallbackDenylist: [/^\/(data|thumbs|brand|icons)\//],
         runtimeCaching: [
+          {
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith('/thumbs/'),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'exercise-thumbs',
+              expiration: { maxEntries: 2500, maxAgeSeconds: 60 * 60 * 24 * 90 },
+              cacheableResponse: { statuses: [200] },
+            },
+          },
+          {
+            // Animated demos (~300 KB each): cache the ones you open, capped so the phone doesn't fill up.
+            urlPattern: ({ url }) => url.hostname === 'cdn.jsdelivr.net' && url.pathname.endsWith('.gif'),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'exercise-gifs',
+              expiration: { maxEntries: 400, maxAgeSeconds: 60 * 60 * 24 * 365, purgeOnQuotaError: true },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
           {
             // Exercise animation frames: cache on first view, then work offline.
             urlPattern: ({ url }) => url.hostname === 'cdn.jsdelivr.net',
             handler: 'CacheFirst',
             options: {
               cacheName: 'exercise-frames',
-              expiration: { maxEntries: 2500, maxAgeSeconds: 60 * 60 * 24 * 365 },
+              expiration: { maxEntries: 2500, maxAgeSeconds: 60 * 60 * 24 * 365, purgeOnQuotaError: true },
               cacheableResponse: { statuses: [0, 200] },
             },
           },

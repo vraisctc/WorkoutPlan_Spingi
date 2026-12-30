@@ -54,18 +54,18 @@ export function RestTimer({ timer, onChange }: { timer: TimerState | null; onCha
   if (!timer) return null
   const done = left <= 0
   return (
-    <div className="fixed inset-x-0 bottom-[calc(68px+env(safe-area-inset-bottom))] z-40 mx-auto max-w-xl px-3">
-      <div className="relative overflow-hidden rounded-md bg-rack shadow-[0_8px_24px_#0008]">
-        <div className="absolute inset-y-0 left-0 bg-accent/15" style={{ width: `${progress(timer, now) * 100}%` }} />
-        <div className="relative flex items-center gap-2 px-3 py-2">
+    <div className="fixed inset-x-0 bottom-[calc(78px+env(safe-area-inset-bottom))] z-40 mx-auto max-w-xl px-4">
+      <div className="glass-strong relative overflow-hidden rounded-full">
+        <div className="absolute inset-y-0 left-0 opacity-30" style={{ width: `${progress(timer, now) * 100}%`, background: 'var(--brand)' }} />
+        <div className="relative flex items-center gap-2 py-1.5 pr-1.5 pl-5">
           <span className="label">Rest</span>
-          <span className={`flex-1 font-mono text-2xl font-semibold tabular-nums ${done ? 'text-accent' : ''}`}>
-            {done ? 'Go' : formatDuration(left)}
+          <span className={`flex-1 font-mono text-[26px] font-semibold tabular-nums ${done ? 'brand-text' : ''}`}>
+            {done ? 'Go!' : formatDuration(left)}
           </span>
-          <button className="btn px-3 py-1.5 text-sm" onClick={() => onChange(addTime(timer, 15))}>
+          <button className="btn btn-sm" onClick={() => onChange(addTime(timer, 15))}>
             +15s
           </button>
-          <button className="btn btn-ghost px-3 py-1.5 text-sm" onClick={() => onChange(null)}>
+          <button className="btn btn-ghost btn-sm" onClick={() => onChange(null)}>
             Skip
           </button>
         </div>

@@ -11,9 +11,8 @@ export interface SyncClient {
 
 export const sessionRow = (s: WorkoutSession) => ({
   id: s.id,
-  program_id: s.programId,
-  day_id: s.dayId,
-  day_name: s.dayName,
+  workout_id: s.workoutId,
+  day_name: s.title,
   started_at: s.startedAt,
   finished_at: s.finishedAt ?? null,
 })

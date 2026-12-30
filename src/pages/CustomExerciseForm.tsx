@@ -61,7 +61,7 @@ export default function CustomExerciseForm() {
 
   const video = preview ?? savedVideo
   return (
-    <Page title={id ? 'Edit exercise' : 'Custom exercise'} back>
+    <Page title={id ? 'Edit exercise' : 'Custom exercise'} back compact>
       <form
         onSubmit={(e) => {
           e.preventDefault()
@@ -78,7 +78,7 @@ export default function CustomExerciseForm() {
           {video ? (
             <video src={video} className="mt-1 aspect-[4/3] w-full rounded-md bg-black object-contain" controls muted playsInline loop />
           ) : (
-            <p className="mt-1 text-sm text-dim">Record a short clip (5–15 s) of the movement. Clients see it looping.</p>
+            <p className="mt-1 text-[15px] text-dim">Record a short clip (5–15 s) of the movement. Friends see it looping too.</p>
           )}
           <label className="btn mt-2 w-full">
             {video ? 'Replace video' : 'Record or choose video'}
@@ -101,15 +101,15 @@ export default function CustomExerciseForm() {
 
         <label className="mt-4 block">
           <span className="label">Steps · one per line</span>
-          <textarea className="field mt-1 text-sm" rows={5} value={steps} onChange={(e) => setSteps(e.target.value)} placeholder={'Set the seat so handles are at chest height\nPull elbows back, squeeze shoulder blades\nReturn slowly'} />
+          <textarea className="field mt-1" rows={5} value={steps} onChange={(e) => setSteps(e.target.value)} placeholder={'Set the seat so handles are at chest height\nPull elbows back, squeeze shoulder blades\nReturn slowly'} />
         </label>
 
         <ErrorNote error={save.error ?? remove.error} />
-        <button className="btn btn-accent mt-6 w-full" disabled={save.isPending || !name.trim()}>
+        <button className="btn btn-primary mt-6 w-full" disabled={save.isPending || !name.trim()}>
           {save.isPending ? (file ? 'Uploading…' : 'Saving…') : 'Save exercise'}
         </button>
         {id && (
-          <button type="button" className="btn btn-ghost mt-2 w-full text-warn" onClick={() => confirm('Delete this exercise? Programs using it will show it as unknown.') && remove.mutate()}>
+          <button type="button" className="btn btn-ghost mt-2 w-full text-warn" onClick={() => confirm('Delete this exercise? Workouts using it will show it as unknown.') && remove.mutate()}>
             Delete exercise
           </button>
         )}

@@ -1,8 +1,18 @@
-export type { Exercise } from '../../scripts/merge'
+import type { Exercise as FullExercise } from '../../scripts/merge'
+
+/** List entry of the exercise library (instructions etc. load separately, see `ExerciseDetails`). */
+export type Exercise = Omit<FullExercise, 'instructions' | 'pattern' | 'mechanic' | 'force'>
+
+export interface ExerciseDetails {
+  instructions: string[]
+  pattern: string[]
+  mechanic: string | null
+  force: string | null
+}
 
 export type ItemKind = 'exercise' | 'warmup' | 'divider'
 
-export interface ProgramItem {
+export interface WorkoutItem {
   id: string
   kind: ItemKind
   /** Built-in exercise id, or `custom:<uuid>`. Empty for dividers. */
@@ -17,24 +27,19 @@ export interface ProgramItem {
   notes?: string
 }
 
-export interface ProgramDay {
-  id: string
-  name: string
-  /** 1 = Mon … 7 = Sun */
-  weekdays: number[]
-  items: ProgramItem[]
-}
-
-export interface Program {
+/** One training session: what you start in the gym. */
+export interface Workout {
   id: string
   ownerId: string
   title: string
   description: string
-  days: ProgramDay[]
-  sourceProgramId?: string | null
+  /** 1 = Mon … 7 = Sun */
+  weekdays: number[]
+  items: WorkoutItem[]
+  sourceWorkoutId?: string | null
   updatedAt: string
-  /** Set when listed for a client: the program was assigned by their coach. */
-  assigned?: boolean
+  /** A friend shared this workout with you (read-only; you can copy it). */
+  sharedWithMe?: boolean
   ownerName?: string
 }
 
@@ -50,9 +55,8 @@ export interface CustomExercise {
 
 export interface WorkoutSession {
   id: string
-  programId: string
-  dayId: string
-  dayName: string
+  workoutId: string
+  title: string
   startedAt: string
   finishedAt?: string | null
 }
@@ -72,6 +76,9 @@ export interface SetLog {
 export interface Profile {
   id: string
   displayName: string
-  role: 'coach' | 'client'
-  coachId?: string | null
+}
+
+export interface Friend {
+  id: string
+  displayName: string
 }

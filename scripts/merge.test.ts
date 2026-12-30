@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { feId, mergeExercises, type Crosswalk, type FeExercise, type MkExercise } from './merge'
+import { feId, jaccard, mergeExercises, mergeGifs, nameTokens, type Crosswalk, type FeExercise, type MkExercise } from './merge'
 
 const mk: MkExercise[] = [
   { id: '19', slug: 'barbell-bench-press', name: 'Barbell Bench Press', aliases: ['Bench Press'], primaryMuscles: ['Chest'], secondaryMuscles: ['Triceps'], equipment: ['Barbell', 'Bench'], movementPattern: ['Horizontal Push'], difficulty: 'intermediate', mechanic: 'compound', forceType: 'push' },
@@ -48,5 +48,38 @@ describe('mergeExercises', () => {
 
   it('builds stable slug ids', () => {
     expect(feId('3_4_Sit-Up')).toBe('fe-3-4-sit-up')
+  })
+})
+
+describe('mergeGifs', () => {
+  const lib = mergeExercises(mk, fe, cx)
+  const gifs = [
+    { id: 'pectorals/barbell-bench-press', slug: 'barbell-bench-press', name: 'Barbell Bench Press', muscle: 'pectorals', bodyPart: 'chest', equipment: 'barbell', category: 'strength', secondaryMuscles: ['triceps'], instructions: ['Template.'], file: 'pectorals/barbell-bench-press.gif' },
+    { id: 'abductors/lever-seated-hip-abduction', slug: 'lever-seated-hip-abduction', name: 'Lever Seated Hip Abduction', muscle: 'abductors', bodyPart: 'legs', equipment: 'lever', category: 'strength', secondaryMuscles: [], instructions: ['Adjust the machine.'], file: 'abductors/lever-seated-hip-abduction.gif' },
+    { id: 'pectorals/smith-bench-press', slug: 'smith-bench-press', name: 'Smith Bench Press', muscle: 'pectorals', bodyPart: 'chest', equipment: 'smith', category: 'strength', secondaryMuscles: [], instructions: [], file: 'pectorals/smith-bench-press.gif' },
+  ]
+  const { exercises, report } = mergeGifs(lib, gifs, 0.75)
+  const byId = Object.fromEntries(exercises.map((e) => [e.id, e]))
+
+  it('attaches a GIF to a matching exercise and keeps its real instructions', () => {
+    expect(byId['barbell-bench-press'].gif).toBe('pectorals/barbell-bench-press.gif')
+    expect(byId['barbell-bench-press'].instructions).toEqual(['Lie down.'])
+  })
+
+  it('adds unmatched GIFs as new exercises in our taxonomy', () => {
+    const hip = byId['gif-abductors-lever-seated-hip-abduction']
+    expect(hip.equipment).toEqual(['Machine'])
+    expect(hip.primary).toEqual(['Glutes'])
+    expect(byId['gif-pectorals-smith-bench-press'].equipment).toEqual(['Smith Machine'])
+    expect(report).toEqual({ matched: 1, added: 2 })
+  })
+
+  it('does not match across incompatible equipment', () => {
+    expect(byId['gif-pectorals-smith-bench-press']).toBeDefined()
+  })
+
+  it('normalises names across sources', () => {
+    expect(jaccard(nameTokens('Lever Seated Hip Abduction'), nameTokens('Machine Seated Hip Abductions'))).toBe(1)
+    expect([...nameTokens('Lat Pulldown (wide)')]).toEqual(['lat', 'pull', 'down'])
   })
 })

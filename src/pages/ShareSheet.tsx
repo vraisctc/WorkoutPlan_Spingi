@@ -3,8 +3,8 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ErrorNote } from '../components/Page'
 import { Sheet } from '../components/Sheet'
-import { listAssignments, listClients, setAssigned, shareToken } from '../lib/repo'
-import type { Program } from '../lib/types'
+import { listFriends, listShares, setShared, shareToken } from '../lib/repo'
+import type { Workout } from '../lib/types'
 
 export async function shareOrCopy(url: string, title: string): Promise<'shared' | 'copied'> {
   if (navigator.share) {
@@ -19,60 +19,66 @@ export async function shareOrCopy(url: string, title: string): Promise<'shared' 
   return 'copied'
 }
 
-export function ShareSheet({ program, onClose }: { program: Program; onClose: () => void }) {
+export function ShareSheet({ workout, onClose }: { workout: Workout; onClose: () => void }) {
   const qc = useQueryClient()
-  const clients = useQuery({ queryKey: ['clients'], queryFn: listClients })
-  const assignments = useQuery({ queryKey: ['assignments'], queryFn: listAssignments })
+  const friends = useQuery({ queryKey: ['friends'], queryFn: listFriends })
+  const shares = useQuery({ queryKey: ['shares'], queryFn: listShares })
   const [note, setNote] = useState('')
-  const assignedTo = new Set(assignments.data?.filter((a) => a.programId === program.id).map((a) => a.clientId))
+  const sharedWith = new Set(shares.data?.filter((s) => s.workoutId === workout.id).map((s) => s.userId))
 
   const toggle = useMutation({
-    mutationFn: ({ clientId, on }: { clientId: string; on: boolean }) => setAssigned(program.id, clientId, on),
-    onSettled: () => qc.invalidateQueries({ queryKey: ['assignments'] }),
+    mutationFn: ({ friendId, on }: { friendId: string; on: boolean }) => setShared(workout.id, friendId, on),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['shares'] }),
   })
   const link = useMutation({
     mutationFn: async () => {
-      const token = await shareToken(program.id)
-      return shareOrCopy(`${location.origin}/import/${token}`, program.title)
+      const token = await shareToken(workout.id)
+      return shareOrCopy(`${location.origin}/import/${token}`, `${workout.title} · SPINGI`)
     },
     onSuccess: (r) => setNote(r === 'copied' ? 'Link copied.' : ''),
   })
 
   return (
-    <Sheet open onClose={onClose} title="Share program">
-      <h3 className="label mt-1">Assign to clients</h3>
-      <p className="mt-1 text-sm text-dim">They see it under Programs and get your edits automatically.</p>
+    <Sheet open onClose={onClose} title={`Share “${workout.title}”`}>
+      <h3 className="label mt-1">With friends</h3>
+      <p className="mt-1 text-[15px] text-dim">They see it under Workouts and get your saved edits automatically.</p>
       <ul className="mt-2">
-        {clients.data?.map((c) => {
-          const on = assignedTo.has(c.id)
+        {friends.data?.map((f) => {
+          const on = sharedWith.has(f.id)
           return (
-            <li key={c.id}>
-              <label className="flex items-center gap-3 py-2.5">
-                <input
-                  type="checkbox"
-                  className="h-5 w-5 accent-[var(--color-accent)]"
-                  checked={on}
-                  onChange={() => toggle.mutate({ clientId: c.id, on: !on })}
-                />
-                <span className="flex-1">{c.displayName}</span>
-              </label>
+            <li key={f.id}>
+              <button
+                className="flex h-[52px] w-full items-center gap-3 text-left"
+                aria-pressed={on}
+                disabled={toggle.isPending || shares.isLoading}
+                onClick={() => toggle.mutate({ friendId: f.id, on: !on })}
+              >
+                <span className="flex-1 truncate">{f.displayName}</span>
+                <span className={on ? 'chip bg-blue/25 font-semibold text-chalk' : 'chip'} aria-hidden>
+                  {on ? 'Shared' : 'Share'}
+                </span>
+              </button>
             </li>
           )
         })}
       </ul>
-      {clients.isSuccess && !clients.data.length && (
-        <p className="py-2 text-sm text-dim">
-          No clients yet. <Link className="text-accent" to="/clients" onClick={onClose}>Invite one</Link>.
+      {friends.isSuccess && !friends.data.length && (
+        <p className="py-2 text-[15px] text-dim">
+          No friends yet.{' '}
+          <Link className="text-chalk underline" to="/friends" onClick={onClose}>
+            Invite one
+          </Link>
+          .
         </p>
       )}
-      <ErrorNote error={toggle.error ?? clients.error} />
+      <ErrorNote error={toggle.error ?? friends.error} />
 
       <h3 className="label mt-6">Or send a copy</h3>
-      <p className="mt-1 text-sm text-dim">Anyone signed in with the link gets their own copy to keep and edit. Later edits are not sent.</p>
-      <button className="btn mt-2 w-full" onClick={() => link.mutate()} disabled={link.isPending}>
+      <p className="mt-1 text-[15px] text-dim">Anyone signed in with the link gets their own copy to keep and edit. Later edits are not sent.</p>
+      <button className="btn mt-3 w-full" onClick={() => link.mutate()} disabled={link.isPending}>
         Share copy link
       </button>
-      {note && <p className="mt-2 text-sm text-accent">{note}</p>}
+      {note && <p className="mt-2 text-[15px] text-dim">{note}</p>}
       <ErrorNote error={link.error} />
     </Sheet>
   )

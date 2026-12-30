@@ -50,8 +50,172 @@ export interface Exercise {
   instructions: string[]
   /** Image paths relative to the free-exercise-db `exercises/` folder. */
   frames: string[]
+  /** Animated GIF path relative to the GIF source base URL. */
+  gif?: string
+  /** Static list thumbnail, `/thumbs/<id>.webp`, when generated. */
+  thumb?: string
   /** Optional video (e.g. licensed MoveKit MP4 added later). */
   video?: string
+}
+
+// ───────── Animated GIF source (ExerciseGymGifsDB) ─────────
+
+export interface GifExercise {
+  id: string // "biceps/barbell-curl"
+  slug: string
+  name: string
+  muscle: string
+  bodyPart: string
+  equipment: string
+  category: string
+  secondaryMuscles: string[]
+  instructions: string[]
+  file: string // "biceps/barbell-curl.gif"
+}
+
+export const GIF_MUSCLE: Record<string, string> = {
+  abductors: 'Glutes',
+  abs: 'Core',
+  adductors: 'Adductors',
+  biceps: 'Biceps',
+  calves: 'Calves',
+  cardio: 'Core',
+  delts: 'Shoulders',
+  forearms: 'Forearms',
+  glutes: 'Glutes',
+  hamstrings: 'Hamstrings',
+  lats: 'Back',
+  'levator-scapulae': 'Neck',
+  pectorals: 'Chest',
+  quads: 'Quadriceps',
+  'serratus-anterior': 'Core',
+  spine: 'Lower Back',
+  traps: 'Trapezius',
+  triceps: 'Triceps',
+  'upper-back': 'Back',
+}
+
+export const GIF_EQUIPMENT: Record<string, string> = {
+  lever: 'Machine',
+  machine: 'Machine',
+  smith: 'Smith Machine',
+  cable: 'Cable Machine',
+  band: 'Band',
+  bodyweight: 'Bodyweight',
+  barbell: 'Barbell',
+  'ez-bar': 'Barbell',
+  dumbbell: 'Dumbbell',
+  kettlebell: 'Kettlebell',
+  sled: 'Sled',
+  other: 'Other',
+}
+
+const GIF_CATEGORY: Record<string, string> = { strength: 'Strength', stretching: 'Mobility', cardio: 'Cardio', plyometrics: 'Plyometric' }
+
+/** Words that name the same thing across sources. */
+const SYNONYM: Record<string, string> = {
+  lever: 'machine',
+  db: 'dumbbell',
+  dumbbells: 'dumbbell',
+  bb: 'barbell',
+  ez: 'barbell',
+  pulldown: 'pull-down',
+  pushdown: 'push-down',
+  situp: 'sit-up',
+  pushup: 'push-up',
+  pullup: 'pull-up',
+  chinup: 'chin-up',
+  alternating: 'alternate',
+  flye: 'fly',
+  flyes: 'fly',
+  flys: 'fly',
+  bicep: 'biceps',
+  tricep: 'triceps',
+}
+const STOP = new Set(['the', 'a', 'an', 'with', 'on', 'and', 'to', 'of', 'in', 'version', 'v'])
+
+/** Normalised token set: lowercase, brackets dropped, synonyms folded, plural "s" trimmed. */
+export function nameTokens(name: string): Set<string> {
+  const words = name
+    .toLowerCase()
+    .replace(/\(.*?\)/g, ' ')
+    .replace(/[^a-z0-9-]+/g, ' ')
+    .split(/\s+/)
+    .flatMap((w) => (SYNONYM[w] ?? w).split(/(?<=^(?:pull|push|sit|chin))-/))
+    .map((w) => SYNONYM[w] ?? w)
+    .map((w) => (w.length > 4 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w))
+  return new Set(words.filter((w) => w && !STOP.has(w)))
+}
+
+export function jaccard(a: Set<string>, b: Set<string>): number {
+  let inter = 0
+  a.forEach((x) => b.has(x) && inter++)
+  return inter / (a.size + b.size - inter || 1)
+}
+
+const equipmentCompatible = (a: string[], b: string[]) =>
+  !a.length || !b.length || a.some((x) => b.includes(x)) || (a.includes('Machine') && b.includes('Smith Machine'))
+
+export const gifId = (g: GifExercise) => 'gif-' + g.id.replace(/[^a-z0-9]+/gi, '-').toLowerCase()
+
+export interface GifMergeReport {
+  matched: number
+  added: number
+}
+
+/**
+ * Attach a GIF to library exercises it matches (keeping their real instructions),
+ * and add unmatched GIFs as new exercises. Each GIF and each exercise is used at most once,
+ * best scores first.
+ */
+export function mergeGifs(lib: Exercise[], gifs: GifExercise[], minScore = 0.8): { exercises: Exercise[]; report: GifMergeReport } {
+  const libTokens = lib.map((e) => [nameTokens(e.name), ...e.aliases.map(nameTokens)])
+  const pairs: [number, number, number][] = [] // score, libIndex, gifIndex
+  gifs.forEach((g, gi) => {
+    const t = nameTokens(g.name)
+    const eq = [GIF_EQUIPMENT[g.equipment] ?? 'Other']
+    lib.forEach((e, li) => {
+      if (!equipmentCompatible(e.equipment, eq)) return
+      const score = Math.max(...libTokens[li].map((x) => jaccard(t, x)))
+      if (score >= minScore) pairs.push([score, li, gi])
+    })
+  })
+  pairs.sort((a, b) => b[0] - a[0])
+  const libUsed = new Map<number, number>()
+  const gifUsed = new Set<number>()
+  for (const [, li, gi] of pairs) {
+    if (libUsed.has(li) || gifUsed.has(gi)) continue
+    libUsed.set(li, gi)
+    gifUsed.add(gi)
+  }
+
+  const exercises = lib.map((e, li) => {
+    const gi = libUsed.get(li)
+    if (gi == null) return e
+    const g = gifs[gi]
+    return { ...e, gif: g.file, aliases: e.aliases.includes(g.name) || e.name === g.name ? e.aliases : [...e.aliases, g.name] }
+  })
+  gifs.forEach((g, gi) => {
+    if (gifUsed.has(gi)) return
+    exercises.push({
+      id: gifId(g),
+      name: g.name,
+      aliases: [],
+      primary: [GIF_MUSCLE[g.muscle] ?? titleCase(g.muscle)],
+      secondary: uniq(g.secondaryMuscles.map((m) => GIF_MUSCLE[m] ?? titleCase(m))),
+      equipment: [GIF_EQUIPMENT[g.equipment] ?? 'Other'],
+      pattern: [],
+      category: GIF_CATEGORY[g.category] ?? 'Strength',
+      difficulty: '',
+      mechanic: null,
+      force: null,
+      instructions: g.instructions,
+      frames: [],
+      gif: g.file,
+    })
+  })
+  exercises.sort((a, b) => a.name.localeCompare(b.name))
+  return { exercises, report: { matched: libUsed.size, added: gifs.length - gifUsed.size } }
 }
 
 const CONFIDENCE_RANK: Record<string, number> = { exact: 0, alias: 1, close: 2 }

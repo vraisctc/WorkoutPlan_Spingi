@@ -1,44 +1,71 @@
 import { useState } from 'react'
-import { useVideoSrc } from '../lib/hooks'
+import { useExercises, useVideoSrc } from '../lib/hooks'
 import type { Exercise } from '../lib/types'
 import { cx } from '../lib/util'
 
 interface Props {
   exercise: Exercise
-  mediaBase: string
   className?: string
-  /** Thumbnails in long lists stay still until hovered/tapped, to save battery. */
-  animate?: boolean
+  /** `thumb`: static 160px image for lists (fast). `full`: the animation. */
+  variant?: 'thumb' | 'full'
 }
 
-/** Looping two-frame animation, an uploaded video, or a typographic placeholder. */
-export function ExerciseMedia({ exercise, mediaBase, className, animate = true }: Props) {
+/**
+ * Exercise demo. Order of preference: uploaded video → animated GIF → two-photo loop → still.
+ * Lists use pre-built thumbnails so a page of results costs ~5 KB per row instead of a GIF.
+ */
+export function ExerciseMedia({ exercise, className, variant = 'full' }: Props) {
+  const { mediaBase, gifBase } = useExercises()
   const video = useVideoSrc(exercise.video)
   const [failed, setFailed] = useState(false)
-  const box = cx('relative overflow-hidden rounded-md bg-[#f4f3ee]', className)
+  const box = cx('relative overflow-hidden bg-white', variant === 'thumb' ? 'rounded-[12px]' : 'rounded-[16px]', className)
+  const img = 'absolute inset-0 h-full w-full object-contain'
+
+  if (variant === 'thumb') {
+    if (exercise.thumb && !failed)
+      return (
+        <div className={box}>
+          <img src={exercise.thumb} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} className={img} />
+        </div>
+      )
+    if (video)
+      return (
+        <div className={box}>
+          <video src={video} className="h-full w-full object-cover" muted playsInline preload="metadata" />
+        </div>
+      )
+    return <Placeholder exercise={exercise} className={className} />
+  }
 
   if (video)
     return (
       <div className={box}>
-        <video src={video} className="h-full w-full object-cover" autoPlay={animate} loop muted playsInline preload="metadata" />
+        <video src={video} className="h-full w-full object-cover" autoPlay loop muted playsInline preload="metadata" />
       </div>
     )
-
-  if (exercise.frames.length && !failed) {
+  if (exercise.gif && !failed)
+    return (
+      <div className={box}>
+        {exercise.thumb && <img src={exercise.thumb} alt="" aria-hidden className={cx(img, 'blur-[1px]')} />}
+        <img src={gifBase + exercise.gif} alt={exercise.name} decoding="async" onError={() => setFailed(true)} className={img} />
+      </div>
+    )
+  if (exercise.frames.length) {
     const [a, b] = exercise.frames
     return (
-      <div className={cx(box, !animate && 'paused')}>
-        <img src={mediaBase + a} alt={exercise.name} loading="lazy" onError={() => setFailed(true)} className="absolute inset-0 h-full w-full object-contain" />
-        {b && <img src={mediaBase + b} alt="" aria-hidden loading="lazy" className="frame-b absolute inset-0 h-full w-full object-contain" />}
+      <div className={box}>
+        <img src={mediaBase + a} alt={exercise.name} className={img} />
+        {b && <img src={mediaBase + b} alt="" aria-hidden className={cx(img, 'frame-b')} />}
       </div>
     )
   }
+  return <Placeholder exercise={exercise} className={className} />
+}
 
+function Placeholder({ exercise, className }: { exercise: Exercise; className?: string }) {
   return (
-    <div className={cx('relative flex items-end overflow-hidden rounded-md bg-plate p-2', className)}>
-      <span className="font-mono text-[10px] leading-tight uppercase tracking-wider text-faint">
-        {exercise.primary[0] ?? exercise.category}
-      </span>
+    <div className={cx('glass relative flex items-end overflow-hidden rounded-[12px] p-2', className)}>
+      <span className="font-mono text-[10px] leading-tight tracking-wider text-faint uppercase">{exercise.primary[0] ?? exercise.category}</span>
     </div>
   )
 }

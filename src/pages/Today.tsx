@@ -1,97 +1,90 @@
-import { useQuery } from '@tanstack/react-query'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Link, useSearchParams } from 'react-router-dom'
-import { Empty, ErrorNote, Page } from '../components/Page'
+import { useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Empty, ErrorNote, Page, Skeleton } from '../components/Page'
+import { FloatingAction, WorkoutCard } from '../components/WorkoutBits'
 import { db } from '../lib/db'
-import { listPrograms } from '../lib/repo'
+import { useWorkouts } from '../lib/hooks'
 import { WEEKDAYS, isoWeekday } from '../lib/util'
 
 export default function Today() {
-  const programs = useQuery({ queryKey: ['programs'], queryFn: listPrograms })
+  const workouts = useWorkouts()
+  const nav = useNavigate()
   const active = useLiveQuery(() => db.active.get('active'))
   const recent = useLiveQuery(() => db.sessions.orderBy('startedAt').reverse().limit(8).toArray()) ?? []
   const [params] = useSearchParams()
   const justDone = params.get('done')
   const finishedSets = useLiveQuery(() => (justDone ? db.logs.where('sessionId').equals(justDone).count() : 0), [justDone])
   const wd = isoWeekday()
-  const today = (programs.data ?? []).flatMap((p) => p.days.filter((d) => d.weekdays.includes(wd)).map((d) => ({ p, d })))
-  const others = (programs.data ?? []).flatMap((p) => p.days.filter((d) => !d.weekdays.includes(wd) && d.items.length).map((d) => ({ p, d })))
+  const list = workouts.data ?? []
+  const today = list.filter((w) => w.weekdays.includes(wd) && w.items.length)
+  const [pick, setPick] = useState<string | null>(null)
+  const selected = today.find((w) => w.id === pick) ?? today[0]
+  const resume = active && !active.session.finishedAt ? active.session : null
 
   return (
     <Page title={new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' })}>
-      <ErrorNote error={programs.error} />
+      <ErrorNote error={workouts.error} />
       {justDone && (
-        <div className="mt-2 rounded-md bg-accent px-4 py-3 text-accent-ink">
-          <p className="font-bold">Workout done.</p>
-          <p className="text-sm">{finishedSets ?? 0} sets logged. Nice work.</p>
+        <div className="glass mb-3 px-4 py-3">
+          <p className="display brand-text text-[24px]">Workout done</p>
+          <p className="meta">{finishedSets ?? 0} sets logged. Nice work.</p>
         </div>
       )}
-      {active && !active.session.finishedAt && (
-        <Link to={`/workout/${active.session.programId}/${active.session.dayId}`} className="mt-3 block rounded-md bg-rack px-4 py-3">
-          <span className="label text-accent">In progress</span>
-          <span className="mt-0.5 block text-lg font-semibold">Resume {active.session.dayName}</span>
+      {resume && (
+        <Link to={`/train/${resume.workoutId}`} className="glass selected mb-3 flex h-[72px] items-center justify-between px-4">
+          <span className="min-w-0">
+            <span className="label block">In progress</span>
+            <span className="block truncate text-lg font-semibold">{resume.title}</span>
+          </span>
+          <span className="btn btn-sm">Resume</span>
         </Link>
       )}
 
-      <section className="mt-5">
-        <h2 className="label mb-1">Scheduled · {WEEKDAYS[wd - 1]}</h2>
-        {today.length ? (
-          <ul>
-            {today.map(({ p, d }) => (
-              <DayLink key={d.id} to={`/workout/${p.id}/${d.id}`} title={d.name} sub={`${p.title} · ${d.items.filter((i) => i.kind === 'exercise').length} exercises`} primary />
-            ))}
-          </ul>
-        ) : (
-          programs.isSuccess && <p className="py-2 text-dim">{programs.data.length ? 'Rest day. Or pick any workout below.' : ''}</p>
-        )}
-      </section>
-
-      {programs.isSuccess && !programs.data.length && (
+      <h2 className="label mb-2">Scheduled · {WEEKDAYS[wd - 1]}</h2>
+      {workouts.isLoading && !list.length ? (
+        <Skeleton rows={2} height={104} />
+      ) : today.length ? (
+        <ul className="flex flex-col gap-3">
+          {today.map((w) => (
+            <li key={w.id}>
+              <WorkoutCard w={w} selected={w.id === selected?.id} onSelect={() => (w.id === selected?.id ? nav(`/workouts?w=${w.id}`) : setPick(w.id))} />
+            </li>
+          ))}
+        </ul>
+      ) : list.length ? (
+        <div className="glass flex h-[72px] items-center justify-between px-4">
+          <span className="text-dim">Rest day.</span>
+          <Link to="/workouts" className="btn btn-sm">
+            Pick a workout
+          </Link>
+        </div>
+      ) : (
         <Empty title="Nothing to train yet">
-          <Link className="text-accent" to="/programs">Build a program</Link> or ask your coach for an invite link.
+          <Link className="text-chalk underline" to="/workout/new">
+            Build a workout
+          </Link>{' '}
+          or ask a friend to share one.
         </Empty>
       )}
 
-      {others.length > 0 && (
-        <section className="mt-6">
-          <h2 className="label mb-1">Other workouts</h2>
-          <ul>
-            {others.map(({ p, d }) => (
-              <DayLink key={d.id} to={`/workout/${p.id}/${d.id}`} title={d.name} sub={`${p.title}${d.weekdays.length ? ' · ' + d.weekdays.map((w) => WEEKDAYS[w - 1]).join(' ') : ''}`} />
-            ))}
-          </ul>
-        </section>
-      )}
-
       {recent.some((s) => s.finishedAt) && (
-        <section className="mt-6">
-          <h2 className="label mb-1">History</h2>
-          <ul className="font-mono text-sm">
+        <section className="mt-8">
+          <h2 className="label mb-2">History</h2>
+          <ul className="glass px-4 py-1">
             {recent
               .filter((s) => s.finishedAt)
               .map((s) => (
-                <li key={s.id} className="flex justify-between py-1.5 text-dim">
-                  <span className="text-chalk">{s.dayName}</span>
-                  <span>{new Date(s.startedAt).toLocaleDateString()}</span>
+                <li key={s.id} className="flex h-11 items-center justify-between gap-3 text-[15px]">
+                  <span className="truncate">{s.title}</span>
+                  <span className="meta shrink-0">{new Date(s.startedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</span>
                 </li>
               ))}
           </ul>
         </section>
       )}
-    </Page>
-  )
-}
 
-function DayLink({ to, title, sub, primary }: { to: string; title: string; sub: string; primary?: boolean }) {
-  return (
-    <li>
-      <Link to={to} className="flex items-center gap-3 py-3 active:opacity-70" style={{ boxShadow: '0 1px 0 #ffffff0d' }}>
-        <span className="min-w-0 flex-1">
-          <span className={primary ? 'block text-xl font-bold' : 'block font-semibold'}>{title}</span>
-          <span className="block truncate font-mono text-xs text-dim">{sub}</span>
-        </span>
-        <span className={primary ? 'btn btn-accent px-4 py-2 text-sm' : 'font-mono text-sm text-faint'}>{primary ? 'Start' : '›'}</span>
-      </Link>
-    </li>
+      {selected && !resume && <FloatingAction to={`/train/${selected.id}`} label="Start workout" />}
+    </Page>
   )
 }

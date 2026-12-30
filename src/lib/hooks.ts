@@ -1,11 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { db } from './db'
-import { customToExercise, loadLibrary } from './exercises'
-import { listCustomExercises } from './repo'
-import type { Exercise } from './types'
+import { CUSTOM_PREFIX, customToExercise, loadDetails, loadLibrary } from './exercises'
+import { listCustomExercises, listWorkouts } from './repo'
+import type { Exercise, ExerciseDetails } from './types'
 
-/** Built-in library + the user's (and their coach's) custom exercises. */
+/** Built-in library + your and your friends' custom exercises. */
 export function useExercises() {
   const lib = useQuery({ queryKey: ['library'], queryFn: loadLibrary, staleTime: Infinity })
   const custom = useQuery({ queryKey: ['custom-exercises'], queryFn: listCustomExercises })
@@ -14,7 +14,33 @@ export function useExercises() {
     [lib.data, custom.data],
   )
   const byId = useMemo(() => new Map(all.map((e) => [e.id, e])), [all])
-  return { all, byId, mediaBase: lib.data?.mediaBase ?? '', credits: lib.data?.credits ?? [], isLoading: lib.isLoading, error: lib.error }
+  return {
+    all,
+    byId,
+    mediaBase: lib.data?.mediaBase ?? '',
+    gifBase: lib.data?.gifBase ?? '',
+    credits: lib.data?.credits ?? [],
+    isLoading: lib.isLoading,
+    error: lib.error,
+  }
+}
+
+/** Instructions for one exercise (custom ones carry their own). */
+export function useExerciseDetails(id: string): ExerciseDetails | undefined {
+  const isCustom = id.startsWith(CUSTOM_PREFIX)
+  const details = useQuery({ queryKey: ['exercise-details'], queryFn: loadDetails, staleTime: Infinity, enabled: !isCustom })
+  const custom = useQuery({
+    queryKey: ['custom-exercise', id],
+    queryFn: () => db.customExercises.get(id.slice(CUSTOM_PREFIX.length)).then((x) => x ?? null),
+    enabled: isCustom,
+  })
+  if (isCustom) return custom.data ? { instructions: custom.data.instructions, pattern: [], mechanic: null, force: null } : undefined
+  return details.data?.[id]
+}
+
+/** Your workouts and the ones friends shared with you. Shows the device copy instantly, then refreshes. */
+export function useWorkouts() {
+  return useQuery({ queryKey: ['workouts'], queryFn: listWorkouts })
 }
 
 /** Resolves `local-video:<id>` (on-device uploads) to an object URL. */
@@ -48,3 +74,22 @@ export function useSetting<T>(key: string, initial: T) {
 
 export const useUnit = () => useSetting<'kg' | 'lb'>('unit', 'kg')
 export const useDefaultRest = () => useSetting<number>('rest', 90)
+
+/** True while the user scrolls down (hide chrome), false when scrolling up or near the top/bottom. */
+export function useScrollingDown(threshold = 8) {
+  const [down, setDown] = useState(false)
+  const last = useRef(0)
+  useEffect(() => {
+    last.current = window.scrollY
+    const onScroll = () => {
+      const y = window.scrollY
+      const atEdge = y < 40 || window.innerHeight + y >= document.documentElement.scrollHeight - 40
+      if (atEdge) setDown(false)
+      else if (Math.abs(y - last.current) > threshold) setDown(y > last.current)
+      if (atEdge || Math.abs(y - last.current) > threshold) last.current = y
+    }
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [threshold])
+  return down
+}
