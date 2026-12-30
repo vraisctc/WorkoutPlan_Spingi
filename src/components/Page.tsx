@@ -13,9 +13,15 @@ export function Page({
   action,
   children,
   compact,
+  lead,
+  before,
 }: {
   title: ReactNode
   back?: boolean
+  /** Left end of the top bar when there is no back button (e.g. the logo on Home). */
+  lead?: ReactNode
+  /** Shown between the top bar and the large title (e.g. the mascot on Home). */
+  before?: ReactNode
   action?: ReactNode
   children: ReactNode
   /** Title in the top bar instead of the large heading (detail screens). */
@@ -25,19 +31,21 @@ export function Page({
   const t = useT()
   return (
     <div className="page-in mx-auto min-h-dvh max-w-xl px-4 pb-[calc(var(--nav-h)+env(safe-area-inset-bottom)+48px)]">
-      <header className="pt-safe sticky top-0 z-20 -mx-4 px-4">
-        <div className="absolute inset-0 -z-10 bg-gradient-to-b from-ink via-ink/85 to-transparent" />
+      <header className="pt-safe sticky top-0 z-20 -mx-4 bg-ink/80 px-4 backdrop-blur-xl">
         <div className="flex h-14 items-center gap-2">
-          {back && (
-            <button className="btn btn-ghost btn-sm -ml-3" onClick={() => (history.length > 1 ? nav(-1) : nav('/'))} aria-label={t('back')}>
+          {back ? (
+            <button className="btn btn-bar" onClick={() => (history.length > 1 ? nav(-1) : nav('/'))}>
               ‹ {t('back')}
             </button>
+          ) : (
+            lead
           )}
           {compact ? <h1 className="min-w-0 flex-1 truncate text-lg font-semibold">{title}</h1> : <span className="flex-1" />}
           {action}
         </div>
       </header>
-      {!compact && <h1 className="display mb-4 truncate text-[34px]">{title}</h1>}
+      {before}
+      {!compact && <h1 className="display mt-2 mb-4 truncate text-[34px]">{title}</h1>}
       {children}
     </div>
   )

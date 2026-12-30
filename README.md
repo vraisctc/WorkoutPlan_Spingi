@@ -58,6 +58,16 @@ On iPhone: open the URL in Safari → Share → **Add to Home Screen**.
 - **Unfollow** someone and their shares to you stop. **Remove a follower** and your shares to them stop.
 - Workout logs are private to each user.
 
+## Circuits and the workout timer
+
+- **Timed exercises:** in the editor, open an exercise and switch **Reps | Time** to give each set a work time instead of reps.
+- **Circuits:** **+ Circuit** lets you pick 3 or more exercises in order. Each one is reps or time. You also set the rounds, a short rest between exercises and a longer rest after each round. In the player the circuit runs exercise by exercise, round by round; its logs use the round as the set number.
+- **Workout timer** (Profile → Settings, or the timer button in the player):
+  - **Off:** a rest countdown after each set, as before.
+  - **Start next right away:** timed sets count down and log themselves, rests run, and the next set or exercise starts by itself.
+  - **Wait for my tap:** the same, but each rest ends with a Start / Next button.
+- Workouts are stored as JSON, so circuits and timed sets need no database change.
+
 ## Offline
 
 The app shell, exercise list, instructions and icons are precached. Thumbnails and GIFs are cached the first time you see them (GIFs capped at 400). Workout logs are written to the device first and uploaded when back online (Profile → Sync shows anything waiting). Saving workouts needs a connection in cloud mode.
@@ -84,6 +94,8 @@ The app follows the phone's language (Italian or English), and Profile → Langu
 - **How-to steps** are machine-translated. `scripts/i18n/steps.it.json` maps each English sentence to Italian.
 - `npm run data:it` extracts the English sentences and writes `public/data/details.it.json`. It lists any sentence without a translation, and those steps stay in English.
 
+`npm run mascot` rebuilds the Home mascot clips (`public/mascot/`) from `assets-src/mascot.mp4` with ffmpeg: the run-in-and-wave intro, a looping idle clip and a still frame. The still is precached; the clips are cached the first time Home plays them.
+
 `npm run brand` rebuilds the app icons and the login images from `assets-src/`.
 
 ## Tests
@@ -104,6 +116,7 @@ npm run test:rls
   - the offline outbox
   - Italian text: every key is present, placeholders and plurals match
   - Italian steps: every English step has a translation
+  - circuits (resume position, rounds) and the timer flow (what comes next, which rest)
 - **`npm run test:rls`** runs 001 → 002 → v1 seed data → 003 → 002 → 004 → 002 in an in-memory Postgres. It then checks both conversions and every access rule (followers vs strangers, follow back, sharing only to followers, unfollow and remove, profile pictures, share links, anonymous access).
 
 ## Layout

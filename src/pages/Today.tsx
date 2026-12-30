@@ -2,6 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { InstallTile } from '../components/InstallTile'
+import { Mascot } from '../components/Mascot'
 import { Empty, ErrorNote, Page, Skeleton } from '../components/Page'
 import { FloatingAction, WorkoutCard } from '../components/WorkoutBits'
 import { db } from '../lib/db'
@@ -27,7 +28,12 @@ export default function Today() {
   const loggedSets = useLiveQuery(() => (resume ? db.logs.where('sessionId').equals(resume.id).count() : 0), [resume?.id])
 
   return (
-    <Page title={new Date().toLocaleDateString(lang, { weekday: 'long', day: 'numeric', month: 'short' })}>
+    <Page
+      title={new Date().toLocaleDateString(lang, { weekday: 'long', day: 'numeric', month: 'short' })}
+      // The wordmark sits on black; screen blending drops the black on the dark page.
+      lead={<img src="/brand/wordmark.webp" alt="SPINGI" width={76} height={24} className="h-6 w-auto mix-blend-screen" />}
+      before={<Mascot />}
+    >
       <InstallTile />
       <ErrorNote error={workouts.error} />
       {justDone && (

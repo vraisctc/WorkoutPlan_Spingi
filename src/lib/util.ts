@@ -17,12 +17,23 @@ export function cx(...xs: (string | false | null | undefined)[]) {
 export const WORK_SEC_PER_SET = 40
 export const WARMUP_MIN = 5
 
-/** Rough session length: each set ~40 s of work plus its rest (no rest after the last set), warmups 5 min. */
-export function estimateMinutes(items: { kind: string; sets: number; restSec: number }[]): number {
+type Timed = { kind: string; sets: number; restSec: number; workSec?: number; restBetweenSec?: number; children?: Timed[] }
+
+/**
+ * Rough session length: each set ~40 s of work (or its own work time) plus its rest (none after
+ * the last set), warmups 5 min. A circuit: per round, every exercise's work and the short rests
+ * between them; the long rest between rounds.
+ */
+export function estimateMinutes(items: Timed[]): number {
+  const work = (i: Timed) => i.workSec || WORK_SEC_PER_SET
   let sec = 0
   for (const i of items) {
     if (i.kind === 'warmup') sec += WARMUP_MIN * 60
-    else if (i.kind === 'exercise' && i.sets > 0) sec += i.sets * WORK_SEC_PER_SET + (i.sets - 1) * i.restSec + 60 // +1 min to change station
+    else if (i.kind === 'exercise' && i.sets > 0) sec += i.sets * work(i) + (i.sets - 1) * i.restSec + 60 // +1 min to change station
+    else if (i.kind === 'circuit' && i.sets > 0 && i.children?.length) {
+      const round = i.children.reduce((s, c) => s + work(c), 0) + (i.children.length - 1) * (i.restBetweenSec ?? 0)
+      sec += i.sets * round + (i.sets - 1) * i.restSec + 60
+    }
   }
   if (!sec) return 0
   return Math.max(5, Math.round(sec / 60 / 5) * 5)

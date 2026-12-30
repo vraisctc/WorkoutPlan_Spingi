@@ -67,7 +67,7 @@ export function ImportWorkout() {
           {w.description && <p className="mt-3 text-dim">{w.description}</p>}
           <ul className="glass mt-4 px-3 py-1">
             {w.items.map((i) => (
-              <ItemLine key={i.id} item={i} n={i.kind === 'exercise' ? ++n : n} />
+              <ItemLine key={i.id} item={i} n={i.kind === 'exercise' || i.kind === 'circuit' ? ++n : n} />
             ))}
           </ul>
           <button className="btn btn-primary mt-6 w-full" onClick={() => save.mutate()} disabled={save.isPending}>

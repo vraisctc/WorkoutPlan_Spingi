@@ -4,12 +4,20 @@ import { useExercises } from '../lib/hooks'
 import { useI18n, type T } from '../lib/i18n'
 import type { Exercise, Workout, WorkoutItem } from '../lib/types'
 import { cx, estimateMinutes, isoWeekday } from '../lib/util'
+import { flatExercises } from '../lib/workout'
 import { Avatar } from './Avatar'
 import { ExerciseMedia } from './ExerciseMedia'
 
+/** What one exercise asks for in a circuit round: "12 reps" or "30s". */
+export const circuitDose = (i: WorkoutItem, t: T) => (i.workSec ? `${i.workSec}s` : t('circuit.reps', { reps: i.reps || '—' }))
+
+/** "Circuit · 3 rounds · 15s / 90s rest" */
+export const circuitMeta = (c: WorkoutItem, t: T) =>
+  [c.label || t('circuit.title'), t('circuit.roundsN', { n: c.sets }), t('circuit.rests', { a: c.restBetweenSec ?? 0, b: c.restSec })].join(' · ')
+
 export function prescription(i: WorkoutItem, t: T) {
   return [
-    `${i.sets} × ${i.reps || '—'}`,
+    `${i.sets} × ${i.workSec ? `${i.workSec}s` : i.reps || '—'}`,
     i.rpe && `RPE ${i.rpe}`,
     i.targetWeight != null && `${i.targetWeight}`,
     i.restSec ? t('workout.rest', { n: i.restSec }) : null,
@@ -18,7 +26,7 @@ export function prescription(i: WorkoutItem, t: T) {
     .join(' · ')
 }
 
-export const exerciseCount = (w: Workout) => w.items.filter((i) => i.kind === 'exercise').length
+export const exerciseCount = (w: Workout) => flatExercises(w.items).length
 
 /** "~45 min · 8 exercises" */
 export function workoutMeta(w: Workout, t: T) {
@@ -29,7 +37,7 @@ export function workoutMeta(w: Workout, t: T) {
 /** The muscles a workout trains most, by how many of its exercises target them. */
 function topMuscles(w: Workout, byId: Map<string, Exercise>, max = 3) {
   const count = new Map<string, number>()
-  for (const i of w.items) if (i.kind === 'exercise') for (const m of byId.get(i.exerciseRef)?.primary ?? []) count.set(m, (count.get(m) ?? 0) + 1)
+  for (const i of flatExercises(w.items)) for (const m of byId.get(i.exerciseRef)?.primary ?? []) count.set(m, (count.get(m) ?? 0) + 1)
   return [...count].sort((a, b) => b[1] - a[1]).slice(0, max).map(([m]) => m)
 }
 
@@ -61,7 +69,7 @@ export function WorkoutCard({
 }) {
   const { t, dayLabel, term } = useI18n()
   const { byId } = useExercises()
-  const first = w.items.find((i) => i.kind === 'exercise')
+  const first = flatExercises(w.items)[0]
   const ex = first && byId.get(first.exerciseRef)
   const pill = tag ?? (w.weekdays.includes(isoWeekday()) ? t('workouts.todayTag') : null)
   const shared = w.sharedWithMe && w.ownerName
@@ -112,9 +120,8 @@ export function WorkoutCard({
   )
 }
 
-/** One exercise line in a workout's details: thumbnail, name, prescription. */
+/** One exercise line in a workout's details: thumbnail, name, prescription. A circuit shows as a block. */
 export function ItemLine({ item, n }: { item: WorkoutItem; n: number }) {
-  const { byId } = useExercises()
   const { t } = useI18n()
   if (item.kind === 'divider') return <li className="label px-1 pt-3 pb-1 text-dim">{item.label}</li>
   if (item.kind === 'warmup')
@@ -124,6 +131,23 @@ export function ItemLine({ item, n }: { item: WorkoutItem; n: number }) {
         <span className="truncate text-dim">{item.label}</span>
       </li>
     )
+  if (item.kind === 'circuit')
+    return (
+      <li className="my-1.5 rounded-[14px] bg-white/5 px-1 pt-2.5 pb-1">
+        <p className="label px-2 text-chalk/80">{circuitMeta(item, t)}</p>
+        <ul>
+          {(item.children ?? []).map((c, i) => (
+            <ExerciseLine key={c.id} item={c} n={`${n}${String.fromCharCode(97 + i)}`} detail={circuitDose(c, t)} />
+          ))}
+        </ul>
+      </li>
+    )
+  return <ExerciseLine item={item} n={String(n)} detail={prescription(item, t)} />
+}
+
+function ExerciseLine({ item, n, detail }: { item: WorkoutItem; n: string; detail: string }) {
+  const { byId } = useExercises()
+  const { t } = useI18n()
   const ex = byId.get(item.exerciseRef)
   return (
     <li>
@@ -134,7 +158,7 @@ export function ItemLine({ item, n }: { item: WorkoutItem; n: number }) {
             <span className="mr-2 font-mono text-[13px] text-faint">{n}</span>
             {ex?.name ?? t('workout.unknown')}
           </span>
-          <span className="meta block truncate">{prescription(item, t)}</span>
+          <span className="meta block truncate">{detail}</span>
           {item.notes && <span className="block truncate text-[14px] text-faint">{item.notes}</span>}
         </span>
       </Link>

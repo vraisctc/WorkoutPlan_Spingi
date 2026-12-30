@@ -36,7 +36,7 @@ export default function ExerciseDetail() {
       compact
       action={
         canEdit && (
-          <Link className="btn btn-ghost btn-sm -mr-3" to={`/exercise/edit/${custom.data!.id}`}>
+          <Link className="btn btn-bar" to={`/exercise/edit/${custom.data!.id}`}>
             {t('edit')}
           </Link>
         )

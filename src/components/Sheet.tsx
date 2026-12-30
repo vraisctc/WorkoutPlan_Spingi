@@ -26,7 +26,7 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
         <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-white/20" />
         <div className="flex items-center justify-between px-4 pt-2 pb-2">
           <h2 className="text-lg font-semibold">{title}</h2>
-          <button className="btn btn-ghost btn-sm -mr-3" onClick={onClose}>
+          <button className="btn btn-bar" onClick={onClose}>
             {t('done')}
           </button>
         </div>

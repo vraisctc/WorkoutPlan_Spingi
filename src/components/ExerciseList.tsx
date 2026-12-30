@@ -5,13 +5,17 @@ import { useI18n } from '../lib/i18n'
 import type { Exercise } from '../lib/types'
 import { ExerciseMedia } from './ExerciseMedia'
 import { Skeleton } from './Page'
+import { cx } from '../lib/util'
 
 const PAGE = 40
 // Gym-floor equipment first in the dropdown; the rest follow alphabetically.
 const FEATURED = ['Machine', 'Cable Machine', 'Smith Machine', 'Barbell', 'Dumbbell', 'Kettlebell', 'Bodyweight']
 
-/** Search + two dropdown filters + list. Shared by the Library tab and the "add exercise" sheet. */
-export function ExerciseList({ onPick, picked }: { onPick: (e: Exercise) => void; picked?: Set<string> }) {
+/**
+ * Search + two dropdown filters + list. Shared by the Library tab and the "add exercise" sheet.
+ * With `order`, rows show their position in a multi-selection (circuit builder) instead of "Added".
+ */
+export function ExerciseList({ onPick, picked, order }: { onPick: (e: Exercise) => void; picked?: Set<string>; order?: string[] }) {
   const { all, isLoading, error } = useExercises()
   const { t, term } = useI18n()
   const [q, setQ] = useState('')
@@ -77,7 +81,11 @@ export function ExerciseList({ onPick, picked }: { onPick: (e: Exercise) => void
         <ul className="flex flex-col gap-2">
           {results.slice(0, limit).map((e) => (
             <li key={e.id}>
-              <button className="glass flex h-[72px] w-full items-center gap-3 px-2.5 text-left active:opacity-75" onClick={() => onPick(e)}>
+              <button
+                className={cx('glass flex h-[72px] w-full items-center gap-3 px-2.5 text-left active:opacity-75', order?.includes(e.id) && 'selected')}
+                aria-pressed={order ? order.includes(e.id) : undefined}
+                onClick={() => onPick(e)}
+              >
                 <ExerciseMedia exercise={e} variant="thumb" className="h-[54px] w-[54px] shrink-0" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-semibold">{e.name}</span>
@@ -85,7 +93,15 @@ export function ExerciseList({ onPick, picked }: { onPick: (e: Exercise) => void
                     {[e.primary.map(term).join(', '), e.equipment.map(term).join(', ')].filter(Boolean).join(' · ')}
                   </span>
                 </span>
-                {picked?.has(e.id) ? (
+                {order ? (
+                  order.includes(e.id) ? (
+                    <span className="mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue font-mono text-[13px] font-bold text-white">
+                      {order.indexOf(e.id) + 1}
+                    </span>
+                  ) : (
+                    <span className="mr-1 h-7 w-7 shrink-0 rounded-full bg-white/10" />
+                  )
+                ) : picked?.has(e.id) ? (
                   <span className="label pr-1 text-chalk">{t('library.added')}</span>
                 ) : (
                   hasMotion(e) && <span className="label pr-1" title={t('library.animated')}>▶</span>

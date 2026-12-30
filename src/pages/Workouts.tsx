@@ -48,7 +48,7 @@ export default function Workouts() {
     <Page
       title={t('workouts.title')}
       action={
-        <Link to="/workout/new" className="btn btn-sm -mr-1">
+        <Link to="/workout/new" className="btn btn-bar">
           {t('workouts.new')}
         </Link>
       }
@@ -138,7 +138,7 @@ function Details({ w, onShare }: { w: Workout; onShare: () => void }) {
       {w.items.length ? (
         <ul className="glass mt-3 px-2 py-1">
           {w.items.map((i) => (
-            <ItemLine key={i.id} item={i} n={i.kind === 'exercise' ? ++n : n} />
+            <ItemLine key={i.id} item={i} n={i.kind === 'exercise' || i.kind === 'circuit' ? ++n : n} />
           ))}
         </ul>
       ) : (

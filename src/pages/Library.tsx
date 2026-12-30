@@ -10,7 +10,7 @@ export default function Library() {
     <Page
       title={t('library.title')}
       action={
-        <Link to="/exercise/new" className="btn btn-ghost btn-sm -mr-3">
+        <Link to="/exercise/new" className="btn btn-bar">
           {t('library.custom')}
         </Link>
       }

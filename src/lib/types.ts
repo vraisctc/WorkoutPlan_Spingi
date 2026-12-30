@@ -10,7 +10,7 @@ export interface ExerciseDetails {
   force: string | null
 }
 
-export type ItemKind = 'exercise' | 'warmup' | 'divider'
+export type ItemKind = 'exercise' | 'warmup' | 'divider' | 'circuit'
 
 export interface WorkoutItem {
   id: string
@@ -25,6 +25,12 @@ export interface WorkoutItem {
   targetWeight?: number
   restSec: number
   notes?: string
+  /** Timed exercise: seconds of work per set (instead of reps). */
+  workSec?: number
+  /** Circuit only: rest between its exercises. (`sets` = rounds, `restSec` = rest after each round.) */
+  restBetweenSec?: number
+  /** Circuit only: its exercises, in order. Their logs use the round as the set number. */
+  children?: WorkoutItem[]
 }
 
 /** One training session: what you start in the gym. */

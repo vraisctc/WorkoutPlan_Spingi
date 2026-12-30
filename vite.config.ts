@@ -31,12 +31,24 @@ export default defineConfig({
       },
       workbox: {
         // Thumbnails (~1,900 files) are cached as you browse, not precached.
-        globPatterns: ['**/*.{js,css,html,woff2}', 'icons/*.png', 'brand/*.webp', 'data/*.json'],
+        globPatterns: ['**/*.{js,css,html,woff2}', 'icons/*.png', 'brand/*.webp', 'mascot/*.webp', 'data/*.json'],
         globIgnores: ['thumbs/**'],
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/(data|thumbs|brand|icons)\//],
+        navigateFallbackDenylist: [/^\/(data|thumbs|brand|icons|mascot)\//],
         runtimeCaching: [
+          {
+            // Home mascot clips: Safari plays video with range requests, so they are cached on first view
+            // (not precached) and served in slices from the cache.
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith('/mascot/') && url.pathname.endsWith('.mp4'),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'mascot',
+              rangeRequests: true,
+              expiration: { maxEntries: 4 },
+              cacheableResponse: { statuses: [200] },
+            },
+          },
           {
             urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith('/thumbs/'),
             handler: 'CacheFirst',
