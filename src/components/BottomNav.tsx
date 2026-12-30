@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { NavLink, useLocation } from 'react-router-dom'
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useScrollingDown } from '../lib/hooks'
 import { useT } from '../lib/i18n'
 import { cx } from '../lib/util'
@@ -43,37 +43,114 @@ const TABS = [
   { to: '/profile', key: 'profile', match: (p: string) => p.startsWith('/profile') },
 ] as const
 
+type Lens = { x: number; v: number; target: number; drag: boolean; px: number; tilt: number; tiltTo: number; raf: number; last: number }
+
 /**
- * Floating glass pill. A liquid glass bubble sits under the active tab. Pressing a tab sends it
- * there at once and it stays there until the page changes (lifting the finger never pulls it back).
- * Its two edges move separately: the leading edge springs ahead, the trailing edge follows a beat
- * later, so the bubble stretches in proportion to the distance and settles in one continuous motion.
+ * Floating glass pill with a liquid glass lens, driven by a spring (after "Liquid glass" by me20.studio).
+ * - Press and drag along the bar: the lens follows the finger, the bar tilts slightly towards it and
+ *   a soft glow sits under the finger. Lifting the finger picks the nearest tab and opens it.
+ * - The lens stretches with its speed and settles with a little wobble, the same on short and long moves.
+ * - The spring runs in fixed 60 Hz steps, so it feels the same on 60 and 120 Hz screens, and stops when still.
  */
 export function BottomNav() {
   const t = useT()
   const hidden = useScrollingDown()
+  const navigate = useNavigate()
   const { pathname } = useLocation()
   const active = TABS.findIndex((x) => x.match(pathname))
-  const [pending, setPending] = useState<number | null>(null)
-  const [squeezed, setSqueezed] = useState(false)
-  const target = pending ?? active
-  useEffect(() => setPending(null), [pathname])
+  const [sel, setSel] = useState(active)
+  useEffect(() => setSel(active), [active])
 
-  // Direction of the last move, and a counter that replays the sheen (derived during render).
-  const [last, setLast] = useState(target)
-  const [move, setMove] = useState({ dir: 0, n: 0 })
-  if (last !== target) {
-    if (last >= 0 && target >= 0) setMove((m) => ({ dir: Math.sign(target - last), n: m.n + 1 }))
-    setLast(target)
+  const track = useRef<HTMLUListElement>(null)
+  const lens = useRef<HTMLLIElement>(null)
+  const items = useRef<(HTMLLIElement | null)[]>([])
+  const st = useRef<Lens>({ x: NaN, v: 0, target: 0, drag: false, px: 0, tilt: 0, tiltTo: 0, raf: 0, last: 0 })
+
+  const centre = (i: number) => {
+    const el = items.current[i]
+    return el ? el.offsetLeft + el.offsetWidth / 2 : 0
+  }
+  const nearest = (px: number) => TABS.reduce((best, _, j) => (Math.abs(centre(j) - px) < Math.abs(centre(best) - px) ? j : best), 0)
+
+  const draw = () => {
+    const s = st.current
+    const el = lens.current
+    if (!el) return
+    const k = Math.min(0.45, Math.abs(s.v) / 40)
+    el.style.transform = `translateX(${s.x - el.offsetWidth / 2}px) scale(${1 + k}, ${1 - k * 0.35})`
+    if (track.current) track.current.style.transform = Math.abs(s.tilt) > 0.01 ? `perspective(700px) rotateY(${s.tilt}deg)` : ''
+  }
+  const tick = (now: number) => {
+    const s = st.current
+    let steps = Math.min(4, Math.max(1, Math.round((now - s.last) / (1000 / 60))))
+    s.last = now
+    const k = s.drag ? 0.16 : 0.12
+    const damp = s.drag ? 0.72 : 0.68
+    while (steps--) {
+      s.v = (s.v + (s.target - s.x) * k) * damp
+      s.x += s.v
+      s.tilt += (s.tiltTo - s.tilt) * 0.12
+    }
+    const still = !s.drag && Math.abs(s.v) < 0.05 && Math.abs(s.target - s.x) < 0.3 && Math.abs(s.tilt) < 0.02
+    if (still) Object.assign(s, { x: s.target, v: 0, tilt: 0, raf: 0 })
+    draw()
+    if (!still) s.raf = requestAnimationFrame(tick)
+  }
+  const kick = () => {
+    const s = st.current
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      Object.assign(s, { x: s.target, v: 0, tilt: 0, tiltTo: 0 })
+      return draw()
+    }
+    if (s.raf) return
+    s.last = performance.now()
+    s.raf = requestAnimationFrame(tick)
   }
 
-  const n = TABS.length
-  const at = Math.max(target, 0)
-  const slot = `(100% - 12px) / ${n}`
-  const lead = '340ms cubic-bezier(0.3, 1.35, 0.5, 1)'
-  const trail = '460ms cubic-bezier(0.45, 0, 0.2, 1) 70ms'
-  const release = () => setSqueezed(false)
-  const cancel = () => (setSqueezed(false), setPending(null))
+  // Follow the selected tab; place the lens without animating on first paint and on resize.
+  useLayoutEffect(() => {
+    const s = st.current
+    if (sel < 0) return
+    s.target = centre(sel)
+    if (Number.isNaN(s.x)) {
+      s.x = s.target
+      draw()
+    } else kick()
+  }, [sel]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const el = track.current
+    if (!el) return
+    const ro = new ResizeObserver(() => {
+      const s = st.current
+      if (sel < 0 || s.drag) return
+      s.x = s.target = centre(sel)
+      draw()
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [sel]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => cancelAnimationFrame(st.current.raf), [])
+
+  const follow = (e: PointerEvent<HTMLUListElement>) => {
+    const el = track.current!
+    const r = el.getBoundingClientRect()
+    const s = st.current
+    s.px = e.clientX - r.left
+    s.target = Math.max(centre(0), Math.min(centre(TABS.length - 1), s.px))
+    s.tiltTo = (s.px / r.width - 0.5) * 8
+    el.style.setProperty('--mx', `${s.px}px`)
+    el.style.setProperty('--my', `${e.clientY - r.top}px`)
+    el.style.setProperty('--glow', '1')
+    kick()
+  }
+  const settle = (to: number) => {
+    const s = st.current
+    s.drag = false
+    s.tiltTo = 0
+    s.target = centre(to)
+    track.current?.style.setProperty('--glow', '0')
+    kick()
+  }
 
   return (
     <nav
@@ -81,35 +158,48 @@ export function BottomNav() {
       className={cx('fixed inset-x-0 bottom-0 z-30 px-4 transition-transform duration-300 ease-out', hidden && 'translate-y-[calc(100%+12px)]')}
       style={{ paddingBottom: 'max(env(safe-area-inset-bottom), 12px)' }}
     >
-      <ul className="glass-strong relative mx-auto flex h-[var(--nav-h)] max-w-md items-stretch rounded-full p-1.5" onPointerLeave={cancel}>
-        <li
-          aria-hidden
-          className={cx('nav-bubble', target < 0 && 'opacity-0')}
-          style={{
-            left: `calc(6px + ${at} * ${slot})`,
-            right: `calc(6px + ${n - 1 - at} * ${slot})`,
-            transition: `left ${move.dir > 0 ? trail : lead}, right ${move.dir > 0 ? lead : trail}, opacity 200ms ease`,
-          }}
-        >
-          <span key={move.n} className={cx('nav-bubble-body', move.n > 0 && 'is-moving', squeezed && 'is-pressed')} />
+      <ul
+        ref={track}
+        className="nav-track glass-strong relative mx-auto flex h-[var(--nav-h)] max-w-md items-stretch rounded-full p-1.5"
+        onPointerDown={(e) => {
+          if (e.button !== 0) return
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId)
+          } catch {
+            // The pointer is already gone (e.g. a very quick tap); following it is optional.
+          }
+          st.current.drag = true
+          follow(e)
+        }}
+        onPointerMove={(e) => st.current.drag && follow(e)}
+        onPointerUp={() => {
+          if (!st.current.drag) return
+          const i = nearest(st.current.px)
+          settle(i)
+          setSel(i)
+          if (i !== active) navigate(TABS[i].to)
+        }}
+        onPointerCancel={() => st.current.drag && settle(sel)}
+      >
+        <li ref={lens} aria-hidden className={cx('nav-bubble', sel < 0 && 'opacity-0')} style={{ width: `calc((100% - 12px) / ${TABS.length})` }}>
+          <span className="nav-bubble-body" />
         </li>
         {TABS.map((tab, i) => {
-          const on = i === target
+          const on = i === sel
           return (
-            <li key={tab.to} className="relative z-10 flex-1">
+            <li key={tab.to} ref={(el) => void (items.current[i] = el)} className="relative z-10 flex-1">
               <NavLink
                 to={tab.to}
-                onPointerDown={() => (setPending(i), setSqueezed(true))}
-                onPointerUp={release}
-                onPointerCancel={cancel}
-                onClick={() => i === active && setPending(null)}
+                // Taps are handled on the bar (pointer up); keyboard activation (detail 0) still follows the link.
+                onClick={(e) => e.detail > 0 && e.preventDefault()}
                 aria-current={i === active ? 'page' : undefined}
+                draggable={false}
                 className={cx(
                   'flex h-full flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-semibold transition-colors duration-200 select-none',
                   on ? 'text-chalk' : 'text-faint',
                 )}
               >
-                <span className={cx('transition-transform duration-300', on && 'scale-110 [&_svg]:[stroke:url(#brand-stroke)]')}>{ICONS[tab.key]}</span>
+                <span className={cx('nav-icon', on && 'is-on [&_svg]:[stroke:url(#brand-stroke)]')}>{ICONS[tab.key]}</span>
                 {t(`nav.${tab.key}`)}
               </NavLink>
             </li>

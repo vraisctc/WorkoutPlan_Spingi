@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { useExercises } from '../lib/hooks'
 import { useI18n, type T } from '../lib/i18n'
@@ -38,22 +39,41 @@ function topMuscles(w: Workout, byId: Map<string, Exercise>, max = 3) {
  * the first exercise with the training days and main muscles, or the person who shared it.
  * The selected card turns into frosted blue glass.
  */
-export function WorkoutCard({ w, selected, onSelect, onMore }: { w: Workout; selected?: boolean; onSelect: () => void; onMore?: () => void }) {
+export function WorkoutCard({
+  w,
+  selected,
+  onSelect,
+  onMore,
+  tag,
+  meta,
+  action,
+}: {
+  w: Workout
+  selected?: boolean
+  onSelect: () => void
+  onMore?: () => void
+  /** Pill next to the name; defaults to "Today" when the workout is scheduled today. */
+  tag?: string
+  /** Line under the name; defaults to time and exercise count. */
+  meta?: string
+  /** Shown at the right end of the bottom row (e.g. a Resume pill). */
+  action?: ReactNode
+}) {
   const { t, dayLabel, term } = useI18n()
   const { byId } = useExercises()
   const first = w.items.find((i) => i.kind === 'exercise')
   const ex = first && byId.get(first.exerciseRef)
-  const today = w.weekdays.includes(isoWeekday())
+  const pill = tag ?? (w.weekdays.includes(isoWeekday()) ? t('workouts.todayTag') : null)
   const shared = w.sharedWithMe && w.ownerName
   const muscles = topMuscles(w, byId).map(term).join(' · ')
   return (
     <div className={cx('workout-card relative', selected && 'is-selected')}>
-      <button onClick={onSelect} aria-pressed={selected} className="block w-full px-5 pt-4 pb-4 pr-12 text-left">
+      <button onClick={onSelect} aria-pressed={selected} className={cx('block w-full px-5 pt-4 pb-4 text-left', onMore && 'pr-12')}>
         <span className="flex min-w-0 items-center gap-2.5">
           <span className="truncate text-[21px] leading-tight font-semibold">{w.title || t('workout.untitled')}</span>
-          {today && <span className="shrink-0 rounded-full bg-white/90 px-2.5 py-0.5 text-[13px] font-semibold text-ink">{t('workouts.todayTag')}</span>}
+          {pill && <span className="shrink-0 rounded-full bg-white/90 px-2.5 py-0.5 text-[13px] font-semibold text-ink">{pill}</span>}
         </span>
-        <span className={cx('mt-1 block truncate text-[16px]', selected ? 'text-chalk/80' : 'text-dim')}>{workoutMeta(w, t)}</span>
+        <span className={cx('mt-1 block truncate text-[16px]', selected ? 'text-chalk/80' : 'text-dim')}>{meta ?? workoutMeta(w, t)}</span>
         <span className="mt-4 flex min-w-0 items-center gap-3">
           {shared ? (
             <Avatar name={w.ownerName!} url={w.ownerAvatar} size={48} />
@@ -72,6 +92,7 @@ export function WorkoutCard({ w, selected, onSelect, onMore }: { w: Workout; sel
               {shared ? t('workouts.shared') : muscles || ex?.name || t('workouts.noExercisesShort')}
             </span>
           </span>
+          {action}
         </span>
       </button>
       {onMore && (

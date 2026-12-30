@@ -54,6 +54,7 @@ export const en = {
   'today.done': 'Workout done',
   'today.doneBody': { one: '{n} set logged. Nice work.', other: '{n} sets logged. Nice work.' },
   'today.inProgress': 'In progress',
+  'today.progressMeta': { one: 'Started {time} · {n} set logged', other: 'Started {time} · {n} sets logged' },
   'today.resume': 'Resume',
   'today.scheduled': 'Scheduled · {day}',
   'today.restDay': 'Rest day.',

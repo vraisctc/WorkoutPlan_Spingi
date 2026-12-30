@@ -48,6 +48,7 @@ export const it: Dict = {
   'today.done': 'Allenamento finito',
   'today.doneBody': { one: '{n} serie registrata. Ottimo lavoro.', other: '{n} serie registrate. Ottimo lavoro.' },
   'today.inProgress': 'In corso',
+  'today.progressMeta': { one: 'Iniziato alle {time} · {n} serie registrata', other: 'Iniziato alle {time} · {n} serie registrate' },
   'today.resume': 'Riprendi',
   'today.scheduled': 'In programma · {day}',
   'today.restDay': 'Giorno di riposo.',
