@@ -56,16 +56,16 @@ export default function Workouts() {
       <Tabs tab={tab} onChange={(next) => go({ tab: next })} />
       <ErrorNote error={workouts.error} />
       {workouts.isLoading && !list.length ? (
-        <Skeleton rows={3} height={88} />
+        <Skeleton rows={3} height={150} />
       ) : !list.length ? (
         <Empty title={t('workouts.emptyTitle')}>{t('workouts.emptyBody')}</Empty>
       ) : tab === 'overview' ? (
         <>
-          <ul className="flex flex-col gap-2">{mine.map(card)}</ul>
+          <ul className="flex flex-col gap-3">{mine.map(card)}</ul>
           {shared.length > 0 && (
             <>
               <h2 className="label mt-6 mb-2">{t('workouts.shared')}</h2>
-              <ul className="flex flex-col gap-2">{shared.map(card)}</ul>
+              <ul className="flex flex-col gap-3">{shared.map(card)}</ul>
             </>
           )}
         </>

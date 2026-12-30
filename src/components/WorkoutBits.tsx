@@ -1,8 +1,8 @@
 import { Link } from 'react-router-dom'
 import { useExercises } from '../lib/hooks'
 import { useI18n, type T } from '../lib/i18n'
-import type { Workout, WorkoutItem } from '../lib/types'
-import { cx, estimateMinutes } from '../lib/util'
+import type { Exercise, Workout, WorkoutItem } from '../lib/types'
+import { cx, estimateMinutes, isoWeekday } from '../lib/util'
 import { Avatar } from './Avatar'
 import { ExerciseMedia } from './ExerciseMedia'
 
@@ -25,52 +25,65 @@ export function workoutMeta(w: Workout, t: T) {
   return [min > 0 && t('workout.min', { n: min }), t('workout.exercises', { n: exerciseCount(w) })].filter(Boolean).join(' · ')
 }
 
-/** 56px picture of a workout: its first four exercises as a 2×2 mosaic, or the first one alone. */
-function Mosaic({ w }: { w: Workout }) {
-  const { byId } = useExercises()
-  const refs = [...new Set(w.items.filter((i) => i.kind === 'exercise').map((i) => i.exerciseRef))]
-  const ex = refs.map((r) => byId.get(r)).filter((e) => !!e)
-  if (!ex.length)
-    return (
-      <span className="display flex h-14 w-14 shrink-0 items-center justify-center rounded-[10px] bg-white/8 text-[26px] text-dim">
-        {(w.title || '?').charAt(0)}
-      </span>
-    )
-  if (ex.length < 4) return <ExerciseMedia exercise={ex[0]} variant="thumb" className="h-14 w-14 shrink-0 rounded-[10px]" />
-  return (
-    <span className="grid h-14 w-14 shrink-0 grid-cols-2 gap-px overflow-hidden rounded-[10px] bg-white">
-      {ex.slice(0, 4).map((e) => (
-        <ExerciseMedia key={e.id} exercise={e} variant="thumb" className="h-full w-full rounded-none" />
-      ))}
-    </span>
-  )
+/** The muscles a workout trains most, by how many of its exercises target them. */
+function topMuscles(w: Workout, byId: Map<string, Exercise>, max = 3) {
+  const count = new Map<string, number>()
+  for (const i of w.items) if (i.kind === 'exercise') for (const m of byId.get(i.exerciseRef)?.primary ?? []) count.set(m, (count.get(m) ?? 0) + 1)
+  return [...count].sort((a, b) => b[1] - a[1]).slice(0, max).map(([m]) => m)
 }
 
-/** Overview card, as in the Workouts reference: picture, day tag, name, time and count, ⋯ menu. */
+/**
+ * Overview card: a soft round tile with the name (and a "Today" tag when it is scheduled today),
+ * time and count, then a row with a round picture and two lines, like an appointment card:
+ * the first exercise with the training days and main muscles, or the person who shared it.
+ * The selected card turns into frosted blue glass.
+ */
 export function WorkoutCard({ w, selected, onSelect, onMore }: { w: Workout; selected?: boolean; onSelect: () => void; onMore?: () => void }) {
-  const { t, dayLabel } = useI18n()
+  const { t, dayLabel, term } = useI18n()
+  const { byId } = useExercises()
+  const first = w.items.find((i) => i.kind === 'exercise')
+  const ex = first && byId.get(first.exerciseRef)
+  const today = w.weekdays.includes(isoWeekday())
+  const shared = w.sharedWithMe && w.ownerName
+  const muscles = topMuscles(w, byId).map(term).join(' · ')
   return (
-    <div className={cx('glass flex h-[88px] items-center transition-colors', selected && 'selected')}>
-      <button onClick={onSelect} aria-pressed={selected} className="flex h-full min-w-0 flex-1 items-center gap-3 pl-3 text-left active:opacity-80">
-        <Mosaic w={w} />
-        <span className="min-w-0 flex-1">
-          <span className={cx('label block truncate', selected && 'text-chalk')}>{dayLabel(w.weekdays)}</span>
-          <span className="mt-0.5 block truncate text-[19px] leading-tight font-semibold">{w.title || t('workout.untitled')}</span>
-          <span className="meta mt-0.5 flex items-center gap-1.5 truncate">
-            {w.sharedWithMe && w.ownerName && <Avatar name={w.ownerName} url={w.ownerAvatar} size={16} />}
-            <span className="truncate">
-              {workoutMeta(w, t)}
-              {w.sharedWithMe && w.ownerName ? ` · ${t('workout.from', { name: w.ownerName })}` : ''}
+    <div className={cx('workout-card relative', selected && 'is-selected')}>
+      <button onClick={onSelect} aria-pressed={selected} className="block w-full px-5 pt-4 pb-4 pr-12 text-left">
+        <span className="flex min-w-0 items-center gap-2.5">
+          <span className="truncate text-[21px] leading-tight font-semibold">{w.title || t('workout.untitled')}</span>
+          {today && <span className="shrink-0 rounded-full bg-white/90 px-2.5 py-0.5 text-[13px] font-semibold text-ink">{t('workouts.todayTag')}</span>}
+        </span>
+        <span className={cx('mt-1 block truncate text-[16px]', selected ? 'text-chalk/80' : 'text-dim')}>{workoutMeta(w, t)}</span>
+        <span className="mt-4 flex min-w-0 items-center gap-3">
+          {shared ? (
+            <Avatar name={w.ownerName!} url={w.ownerAvatar} size={48} />
+          ) : ex ? (
+            <span className="h-12 w-12 shrink-0 overflow-hidden rounded-full bg-white">
+              <ExerciseMedia exercise={ex} variant="thumb" className="h-full w-full rounded-none" />
+            </span>
+          ) : (
+            <span className="display flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white/10 text-[22px] text-dim">
+              {(w.title || '?').charAt(0)}
+            </span>
+          )}
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[16px] font-semibold">{shared ? w.ownerName : dayLabel(w.weekdays)}</span>
+            <span className={cx('block truncate text-[15px]', selected ? 'text-chalk/75' : 'text-dim')}>
+              {shared ? t('workouts.shared') : muscles || ex?.name || t('workouts.noExercisesShort')}
             </span>
           </span>
         </span>
       </button>
       {onMore && (
-        <button onClick={onMore} aria-label={t('workouts.more')} className="flex h-full w-11 shrink-0 items-start justify-center pt-3 text-dim active:text-chalk">
+        <button
+          onClick={onMore}
+          aria-label={t('workouts.more')}
+          className="absolute top-2.5 right-2 flex h-10 w-10 items-center justify-center rounded-full text-dim active:bg-white/10 active:text-chalk"
+        >
           <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-            <circle cx="5" cy="12" r="1.8" />
-            <circle cx="12" cy="12" r="1.8" />
-            <circle cx="19" cy="12" r="1.8" />
+            <circle cx="12" cy="5" r="1.9" />
+            <circle cx="12" cy="12" r="1.9" />
+            <circle cx="12" cy="19" r="1.9" />
           </svg>
         </button>
       )}

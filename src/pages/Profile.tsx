@@ -80,6 +80,7 @@ export default function Profile() {
       </div>
 
       <h2 className="label mt-8 mb-2">{t('profile.credits')}</h2>
+      <p className="mb-2 text-[15px] font-semibold text-chalk">{t('profile.creator')}</p>
       <ul className="flex flex-col gap-1.5 text-[13px] text-faint">
         {credits.map((c) => (
           <li key={c}>{c}</li>

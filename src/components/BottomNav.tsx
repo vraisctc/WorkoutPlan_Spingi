@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { useScrollingDown } from '../lib/hooks'
 import { useT } from '../lib/i18n'
@@ -44,26 +44,36 @@ const TABS = [
 ] as const
 
 /**
- * Floating glass pill. A liquid glass bubble sits under the active tab: pressing a tab pulls it
- * there at once, it stretches while it travels, springs into place and catches a highlight.
+ * Floating glass pill. A liquid glass bubble sits under the active tab. Pressing a tab sends it
+ * there at once and it stays there until the page changes (lifting the finger never pulls it back).
+ * Its two edges move separately: the leading edge springs ahead, the trailing edge follows a beat
+ * later, so the bubble stretches in proportion to the distance and settles in one continuous motion.
  */
 export function BottomNav() {
   const t = useT()
   const hidden = useScrollingDown()
   const { pathname } = useLocation()
   const active = TABS.findIndex((x) => x.match(pathname))
-  const [pressed, setPressed] = useState<number | null>(null)
-  const target = pressed ?? active
-  const [moving, setMoving] = useState(0)
-  const last = useRef(target)
+  const [pending, setPending] = useState<number | null>(null)
+  const [squeezed, setSqueezed] = useState(false)
+  const target = pending ?? active
+  useEffect(() => setPending(null), [pathname])
 
-  // Replay the stretch every time the bubble changes tab.
-  useEffect(() => {
-    if (target < 0 || last.current === target) return
-    if (last.current >= 0) setMoving((m) => m + 1)
-    last.current = target
-  }, [target])
-  useEffect(() => setPressed(null), [pathname])
+  // Direction of the last move, and a counter that replays the sheen (derived during render).
+  const [last, setLast] = useState(target)
+  const [move, setMove] = useState({ dir: 0, n: 0 })
+  if (last !== target) {
+    if (last >= 0 && target >= 0) setMove((m) => ({ dir: Math.sign(target - last), n: m.n + 1 }))
+    setLast(target)
+  }
+
+  const n = TABS.length
+  const at = Math.max(target, 0)
+  const slot = `(100% - 12px) / ${n}`
+  const lead = '340ms cubic-bezier(0.3, 1.35, 0.5, 1)'
+  const trail = '460ms cubic-bezier(0.45, 0, 0.2, 1) 70ms'
+  const release = () => setSqueezed(false)
+  const cancel = () => (setSqueezed(false), setPending(null))
 
   return (
     <nav
@@ -71,13 +81,17 @@ export function BottomNav() {
       className={cx('fixed inset-x-0 bottom-0 z-30 px-4 transition-transform duration-300 ease-out', hidden && 'translate-y-[calc(100%+12px)]')}
       style={{ paddingBottom: 'max(env(safe-area-inset-bottom), 12px)' }}
     >
-      <ul className="glass-strong relative mx-auto flex h-[var(--nav-h)] max-w-md items-stretch rounded-full p-1.5" onPointerLeave={() => setPressed(null)}>
+      <ul className="glass-strong relative mx-auto flex h-[var(--nav-h)] max-w-md items-stretch rounded-full p-1.5" onPointerLeave={cancel}>
         <li
           aria-hidden
           className={cx('nav-bubble', target < 0 && 'opacity-0')}
-          style={{ width: `calc((100% - 12px) / ${TABS.length})`, transform: `translateX(${Math.max(target, 0) * 100}%)` }}
+          style={{
+            left: `calc(6px + ${at} * ${slot})`,
+            right: `calc(6px + ${n - 1 - at} * ${slot})`,
+            transition: `left ${move.dir > 0 ? trail : lead}, right ${move.dir > 0 ? lead : trail}, opacity 200ms ease`,
+          }}
         >
-          <span key={moving} className={cx('nav-bubble-body', moving > 0 && 'is-moving', pressed != null && 'is-pressed')} />
+          <span key={move.n} className={cx('nav-bubble-body', move.n > 0 && 'is-moving', squeezed && 'is-pressed')} />
         </li>
         {TABS.map((tab, i) => {
           const on = i === target
@@ -85,9 +99,10 @@ export function BottomNav() {
             <li key={tab.to} className="relative z-10 flex-1">
               <NavLink
                 to={tab.to}
-                onPointerDown={() => setPressed(i)}
-                onPointerUp={() => setPressed(null)}
-                onPointerCancel={() => setPressed(null)}
+                onPointerDown={() => (setPending(i), setSqueezed(true))}
+                onPointerUp={release}
+                onPointerCancel={cancel}
+                onClick={() => i === active && setPending(null)}
                 aria-current={i === active ? 'page' : undefined}
                 className={cx(
                   'flex h-full flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-semibold transition-colors duration-200 select-none',
