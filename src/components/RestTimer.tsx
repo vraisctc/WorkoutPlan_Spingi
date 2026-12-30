@@ -1,3 +1,4 @@
+import { useId, type ReactNode } from 'react'
 import { addTime, progress, remainingSec, type TimerState } from '../lib/timer'
 import { useT } from '../lib/i18n'
 import { formatDuration } from '../lib/util'
@@ -88,6 +89,97 @@ export function TimerBar(props: {
           )}
         </div>
       </div>
+    </div>
+  )
+}
+
+const R = 84
+const C = 2 * Math.PI * R
+
+/**
+ * The big timer that takes the place of the exercise demo: a dark disc with a thin track, an arc
+ * that runs down with the time left (brand colours for work, blue for rest) and a dot at its head,
+ * large digits in the middle. A count-up (reps set in progress) fills the ring once a minute.
+ * `go` shows "Go!" once it ended (timer off: nothing waits for a tap). `children` are the controls laid over its bottom corners.
+ */
+export function TimerDial(props: { timer: TimerState | null; now: number; clock: number | null; label: string; sub?: string; go?: boolean; children?: ReactNode }) {
+  const { timer, now, clock } = props
+  const t = useT()
+  const id = 'dial' + useId().replace(/[^a-zA-Z0-9]/g, '')
+  const ended = !!timer?.ended
+  // Rest runs in blue; work, the set clock and "rest over" in the brand colours.
+  const rest = !!timer && timer.phase !== 'work' && !ended
+  const sec = timer ? remainingSec(timer, now) : (now - (clock ?? now)) / 1000
+  // Arc length: the time left (countdown), a full ring when it waits for a tap, the seconds of this minute (count-up).
+  const frac = timer ? (ended ? 1 : timer.total > 0 ? Math.min(1, sec / timer.total) : 0) : (sec % 60) / 60
+  const a = frac * 2 * Math.PI
+  const head = { x: 100 + R * Math.sin(a), y: 100 - R * Math.cos(a) }
+  const digits = ended && props.go ? t('timer.go') : formatDuration(timer ? sec : Math.floor(sec))
+  return (
+    <div
+      className="absolute inset-0 flex items-center justify-center"
+      style={{
+        background: `radial-gradient(70% 60% at 50% 42%, ${rest ? 'rgba(61,107,255,0.22)' : 'rgba(178,60,255,0.2)'}, transparent 70%), radial-gradient(120% 90% at 50% 0%, rgba(255,255,255,0.08), rgba(255,255,255,0.02))`,
+      }}
+    >
+      <div className="relative aspect-square h-[84%]">
+        <svg viewBox="0 0 200 200" className="absolute inset-0 h-full w-full" aria-hidden>
+          <defs>
+            <linearGradient id={id + 'w'} x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stopColor="#ff3b4e" />
+              <stop offset="0.52" stopColor="#b23cff" />
+              <stop offset="1" stopColor="#3d6bff" />
+            </linearGradient>
+            <linearGradient id={id + 'r'} x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stopColor="#9db6ff" />
+              <stop offset="1" stopColor="#3d6bff" />
+            </linearGradient>
+          </defs>
+          <circle cx="100" cy="100" r="99" fill="rgba(7,8,12,0.55)" />
+          {Array.from({ length: 60 }, (_, i) => {
+            const big = i % 5 === 0
+            const ang = (i / 60) * 2 * Math.PI
+            const r1 = big ? 93 : 95
+            return (
+              <line
+                key={i}
+                x1={100 + r1 * Math.sin(ang)}
+                y1={100 - r1 * Math.cos(ang)}
+                x2={100 + 97.5 * Math.sin(ang)}
+                y2={100 - 97.5 * Math.cos(ang)}
+                stroke={big ? 'rgba(255,255,255,0.28)' : 'rgba(255,255,255,0.1)'}
+                strokeWidth={big ? 1.4 : 1}
+                strokeLinecap="round"
+              />
+            )
+          })}
+          <circle cx="100" cy="100" r={R} fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="10" />
+          {frac > 0.002 && (
+            <>
+              <circle
+                cx="100"
+                cy="100"
+                r={R}
+                fill="none"
+                stroke={`url(#${id}${rest ? 'r' : 'w'})`}
+                strokeWidth="10"
+                strokeLinecap="round"
+                strokeDasharray={C}
+                strokeDashoffset={C * (1 - frac)}
+                transform="rotate(-90 100 100)"
+                style={{ transition: 'stroke-dashoffset 250ms linear' }}
+              />
+              {!ended && <circle cx={head.x} cy={head.y} r="7.5" fill="#fff" style={{ filter: 'drop-shadow(0 0 6px rgba(255,255,255,0.7))' }} />}
+            </>
+          )}
+        </svg>
+        <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+          <span className="label text-dim">{props.label}</span>
+          <span className={`display mt-1 text-[64px] tabular-nums ${ended ? 'brand-text' : ''}`}>{digits}</span>
+          {props.sub && <span className="meta mt-1.5 max-w-[66%] truncate text-[12px]">{props.sub}</span>}
+        </div>
+      </div>
+      {props.children}
     </div>
   )
 }

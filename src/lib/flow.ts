@@ -28,7 +28,7 @@ const nextStep = (steps: WorkoutItem[], step: number, logs: Log[]): Next =>
 
 /**
  * After a unit is logged (`logs` already include it): what comes next and how long to rest first.
- * - Exercise: the next set, else the next step; rest = the exercise's rest.
+ * - Exercise: the next set (rest between sets), else the next step (rest after the exercise, default the same).
  * - Circuit: the next exercise this round (short rest), the next round (long rest), else the next step (long rest).
  */
 export function afterUnit(steps: WorkoutItem[], unit: Unit, logs: Log[]): { next: Next; rest: number } {
@@ -38,5 +38,6 @@ export function afterUnit(steps: WorkoutItem[], unit: Unit, logs: Log[]): { next
     if (same) return { next: { step: unit.step, unit: same }, rest: same.setNo === unit.setNo ? (item.restBetweenSec ?? 0) : item.restSec }
     return { next: nextStep(steps, unit.step, logs), rest: item.restSec }
   }
-  return { next: same ? { step: unit.step, unit: same } : nextStep(steps, unit.step, logs), rest: item?.restSec ?? 0 }
+  if (same) return { next: { step: unit.step, unit: same }, rest: item?.restSec ?? 0 }
+  return { next: nextStep(steps, unit.step, logs), rest: item?.restAfterSec ?? item?.restSec ?? 0 }
 }

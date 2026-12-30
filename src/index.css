@@ -128,7 +128,16 @@ select {
 .workout-card:active {
   transform: scale(0.985);
 }
-.workout-card.is-selected {
+/* The same look at list-row size (player sets, circuit exercises, overview). */
+.tile {
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.045));
+  transition:
+    background 260ms ease,
+    box-shadow 260ms ease;
+}
+.workout-card.is-selected,
+.tile.is-selected {
   background:
     radial-gradient(120% 90% at 50% 0%, rgba(160, 185, 255, 0.34), rgba(61, 107, 255, 0.2) 60%),
     rgba(61, 107, 255, 0.12);

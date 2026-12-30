@@ -19,7 +19,8 @@ With no Supabase keys, the app runs in **on-device mode**: the library, workouts
    2. `002_grants.sql`
    3. `003_workouts_friends.sql`
    4. `004_follows.sql`
-   5. `002_grants.sql` again
+   5. `005_workout_timer.sql`
+   6. `002_grants.sql` again
 3. Authentication → Sign In / Providers → **Email**: keep it enabled and turn **Confirm email** off, then save.
    The app signs in with email + password and sends no emails. On iPhone an email link opens Safari, and a Safari login doesn't carry over to the Home Screen app.
 4. Copy `.env.example` to `.env.local` and fill in the Project URL and anon key (Project Settings → API).
@@ -36,6 +37,10 @@ With no Supabase keys, the app runs in **on-device mode**: the library, workouts
 1. Run `004_follows.sql`, then `002_grants.sql`, **before** deploying the new app.
 2. 004 turns every friendship into two follows (one each way), adds profile pictures (`avatar_url` and an `avatars` storage bucket) and drops `friendships`.
 3. It runs in one transaction and refuses to run twice.
+
+**Upgrading from v4 (per-workout timer):**
+1. Run `005_workout_timer.sql`, then `002_grants.sql`, **before** deploying the new app (the app saves the new `timer` column, so saving fails until it exists).
+2. 005 adds `workouts.timer` (`off`, `auto` or `wait`; existing workouts get `off`). It is safe to run more than once.
 
 There is no "forgot password" flow yet. It needs email sending, which on Supabase means setting up your own SMTP first.
 
@@ -62,11 +67,13 @@ On iPhone: open the URL in Safari → Share → **Add to Home Screen**.
 
 - **Timed exercises:** in the editor, open an exercise and switch **Reps | Time** to give each set a work time instead of reps.
 - **Circuits:** **+ Circuit** lets you pick 3 or more exercises in order. Each one is reps or time. You also set the rounds, a short rest between exercises and a longer rest after each round. In the player the circuit runs exercise by exercise, round by round; its logs use the round as the set number.
-- **Workout timer** (Profile → Settings, or the timer button in the player):
-  - **Off:** a rest countdown after each set, as before.
-  - **Start next right away:** timed sets count down and log themselves, rests run, and the next set or exercise starts by itself.
-  - **Wait for my tap:** the same, but each rest ends with a Start / Next button.
-- Workouts are stored as JSON, so circuits and timed sets need no database change.
+- **Rests:** each exercise has a rest **between sets** and a rest **after the exercise**, before the next one (0 skips it; by default it is the same as between sets).
+- **Workout timer:** chosen per workout in the editor (Off / Auto / On tap). The timer button in the player changes it for that session only.
+  - **Off:** a rest countdown after each set. You move on yourself.
+  - **Auto:** timed sets count down and log themselves, rests run, and the next set or exercise starts by itself. A reps set runs a count-up clock.
+  - **On tap:** the same, but each rest ends with a Start / Next button.
+- **In the player** the timer takes the place of the exercise demo (a dial with the time left; **Demo** flips back to the animation). **How to** opens in a sheet, so the timer keeps running.
+- Circuits and timed sets live in the workout's JSON items; the timer choice is the `workouts.timer` column (migration 005).
 
 ## Offline
 
@@ -117,7 +124,7 @@ npm run test:rls
   - Italian text: every key is present, placeholders and plurals match
   - Italian steps: every English step has a translation
   - circuits (resume position, rounds) and the timer flow (what comes next, which rest)
-- **`npm run test:rls`** runs 001 → 002 → v1 seed data → 003 → 002 → 004 → 002 in an in-memory Postgres. It then checks both conversions and every access rule (followers vs strangers, follow back, sharing only to followers, unfollow and remove, profile pictures, share links, anonymous access).
+- **`npm run test:rls`** runs 001 → 002 → v1 seed data → 003 → 002 → 004 → 002 → 005 → 002 in an in-memory Postgres. It then checks both conversions and every access rule (followers vs strangers, follow back, sharing only to followers, unfollow and remove, profile pictures, share links, anonymous access).
 
 ## Layout
 

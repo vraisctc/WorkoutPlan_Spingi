@@ -12,6 +12,9 @@ export interface ExerciseDetails {
 
 export type ItemKind = 'exercise' | 'warmup' | 'divider' | 'circuit'
 
+/** Workout timer: off (rest countdown only), auto (next starts by itself), wait (waits for a tap). */
+export type TimerMode = 'off' | 'auto' | 'wait'
+
 export interface WorkoutItem {
   id: string
   kind: ItemKind
@@ -23,7 +26,10 @@ export interface WorkoutItem {
   reps: string // "10", "8-12", "30s"
   rpe?: string
   targetWeight?: number
+  /** Rest between sets. For a circuit: rest after each round. */
   restSec: number
+  /** Exercise only: rest after its last set, before the next exercise (0 = none). Defaults to `restSec`. */
+  restAfterSec?: number
   notes?: string
   /** Timed exercise: seconds of work per set (instead of reps). */
   workSec?: number
@@ -42,6 +48,8 @@ export interface Workout {
   /** 1 = Mon … 7 = Sun */
   weekdays: number[]
   items: WorkoutItem[]
+  /** Timer the player starts with (it can be changed for one session there). Default off. */
+  timer?: TimerMode
   sourceWorkoutId?: string | null
   updatedAt: string
   /** A friend shared this workout with you (read-only; you can copy it). */

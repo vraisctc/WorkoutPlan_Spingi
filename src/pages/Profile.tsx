@@ -7,7 +7,7 @@ import { showInstallTile } from '../components/InstallTile'
 import { ErrorNote, Page } from '../components/Page'
 import { useAuth } from '../lib/auth'
 import { db } from '../lib/db'
-import { useDefaultRest, useExercises, useTimerMode, useUnit, type TimerMode } from '../lib/hooks'
+import { useDefaultRest, useExercises, useUnit } from '../lib/hooks'
 import { LANGS, useI18n, type Lang } from '../lib/i18n'
 import { createInvite, getStats, syncNow, updateProfile, uploadAvatar } from '../lib/repo'
 import { supabase } from '../lib/supabase'
@@ -19,7 +19,6 @@ export default function Profile() {
   const { t, lang, setLang } = useI18n()
   const [unit, setUnit] = useUnit()
   const [rest, setRest] = useDefaultRest()
-  const [timerMode, setTimerMode] = useTimerMode()
   const { credits } = useExercises()
   const pending = useLiveQuery(() => db.outbox.count()) ?? 0
   const finishedHere = useLiveQuery(() => db.sessions.filter((s) => !!s.finishedAt).count())
@@ -50,15 +49,6 @@ export default function Profile() {
           <select className="field w-auto py-2" value={unit} onChange={(e) => setUnit(e.target.value as 'kg' | 'lb')}>
             <option value="kg">kg</option>
             <option value="lb">lb</option>
-          </select>
-        </Row>
-        <Row label={t('timer.title')}>
-          <select className="field w-auto max-w-[190px] py-2" value={timerMode} onChange={(e) => setTimerMode(e.target.value as TimerMode)}>
-            {(['off', 'auto', 'wait'] as const).map((m) => (
-              <option key={m} value={m}>
-                {t(`timer.${m}`)}
-              </option>
-            ))}
           </select>
         </Row>
         <Row label={t('profile.rest')}>

@@ -46,4 +46,18 @@ describe('afterUnit', () => {
     expect(afterUnit(steps, { step: 1, itemId: 'd', exerciseRef: 'd', setNo: 2 }, all).next).toEqual({ step: 2, unit: expect.objectContaining({ itemId: 'y' }) })
     expect(afterUnit(steps, { step: 2, itemId: 'y', exerciseRef: 'y', setNo: 2 }, [log('y', 1), log('y', 2)]).next).toBeNull()
   })
+  it('rests between sets, then the rest after the exercise before the next one', () => {
+    const two = [ex('p', { restSec: 45, restAfterSec: 120 }), ex('q')]
+    expect(afterUnit(two, { step: 0, itemId: 'p', exerciseRef: 'p', setNo: 1 }, [log('p', 1)]).rest).toBe(45)
+    expect(afterUnit(two, { step: 0, itemId: 'p', exerciseRef: 'p', setNo: 2 }, [log('p', 1), log('p', 2)])).toEqual({
+      next: { step: 1, unit: expect.objectContaining({ itemId: 'q', setNo: 1 }) },
+      rest: 120,
+    })
+  })
+  it('skips the last rest when the rest after is 0, and defaults it to the set rest', () => {
+    const skip = [ex('p', { restAfterSec: 0 }), ex('q')]
+    expect(afterUnit(skip, { step: 0, itemId: 'p', exerciseRef: 'p', setNo: 2 }, [log('p', 1), log('p', 2)]).rest).toBe(0)
+    const plain = [ex('p'), ex('q')]
+    expect(afterUnit(plain, { step: 0, itemId: 'p', exerciseRef: 'p', setNo: 2 }, [log('p', 1), log('p', 2)]).rest).toBe(60)
+  })
 })

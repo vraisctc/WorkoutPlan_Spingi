@@ -17,7 +17,7 @@ export function cx(...xs: (string | false | null | undefined)[]) {
 export const WORK_SEC_PER_SET = 40
 export const WARMUP_MIN = 5
 
-type Timed = { kind: string; sets: number; restSec: number; workSec?: number; restBetweenSec?: number; children?: Timed[] }
+type Timed = { kind: string; sets: number; restSec: number; restAfterSec?: number; workSec?: number; restBetweenSec?: number; children?: Timed[] }
 
 /**
  * Rough session length: each set ~40 s of work (or its own work time) plus its rest (none after
@@ -29,7 +29,7 @@ export function estimateMinutes(items: Timed[]): number {
   let sec = 0
   for (const i of items) {
     if (i.kind === 'warmup') sec += WARMUP_MIN * 60
-    else if (i.kind === 'exercise' && i.sets > 0) sec += i.sets * work(i) + (i.sets - 1) * i.restSec + 60 // +1 min to change station
+    else if (i.kind === 'exercise' && i.sets > 0) sec += i.sets * work(i) + (i.sets - 1) * i.restSec + (i.restAfterSec ?? 60) // rest after it (default: 1 min to change station)
     else if (i.kind === 'circuit' && i.sets > 0 && i.children?.length) {
       const round = i.children.reduce((s, c) => s + work(c), 0) + (i.children.length - 1) * (i.restBetweenSec ?? 0)
       sec += i.sets * round + (i.sets - 1) * i.restSec + 60

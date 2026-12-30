@@ -1,24 +1,26 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ExerciseMedia } from '../components/ExerciseMedia'
-import { Empty, Page } from '../components/Page'
-import { TimerBar, beep, tick, unlockAudio } from '../components/RestTimer'
+import { Empty, Page, Skeleton } from '../components/Page'
+import { TimerBar, TimerDial, beep, tick, unlockAudio } from '../components/RestTimer'
 import { TimerModePicker } from '../components/TimerModePicker'
 import { Sheet } from '../components/Sheet'
 import { db } from '../lib/db'
-import { useExercises, useTimerMode, useUnit } from '../lib/hooks'
-import { afterUnit } from '../lib/flow'
+import { useExerciseDetails, useExercises, useSetting, useUnit } from '../lib/hooks'
+import { afterUnit, firstUnit } from '../lib/flow'
 import { circuitCursor, expectedSets } from '../lib/workout'
 import { useI18n } from '../lib/i18n'
 import { deleteLog, getWorkout, recentLogs, saveLog, saveSession } from '../lib/repo'
-import { remainingSec, startTimer, type Next, type TimerState, type Unit } from '../lib/timer'
-import type { SetLog, Workout, WorkoutItem, WorkoutSession } from '../lib/types'
-import { cx, uid } from '../lib/util'
+import { addTime, remainingSec, startTimer, type Next, type TimerState, type Unit } from '../lib/timer'
+import type { SetLog, TimerMode, Workout, WorkoutItem, WorkoutSession } from '../lib/types'
+import { cx, formatDuration, uid } from '../lib/util'
 import { circuitDose, prescription } from '../components/WorkoutBits'
 
 const TIMER_KEY = 'rest-timer'
+/** Count-up of the reps set in progress: `{ s: sessionId, at: epoch ms }`. Kept so it survives a reload. */
+const CLOCK_KEY = 'player-clock'
 
 export default function WorkoutPlayer() {
   const { id } = useParams()
@@ -68,25 +70,41 @@ export default function WorkoutPlayer() {
         <Empty title={w ? t('player.noExercises') : t('player.notFound')} />
       </Page>
     )
-  return <Player steps={steps} session={session} index={index} setIndex={setIndex} />
+  return <Player steps={steps} session={session} index={index} setIndex={setIndex} workoutTimer={w.timer ?? 'off'} />
 }
 
-function Player({ steps, session, index, setIndex }: { steps: WorkoutItem[]; session: WorkoutSession; index: number; setIndex: (n: number) => void }) {
+function Player(props: { steps: WorkoutItem[]; session: WorkoutSession; index: number; setIndex: (n: number) => void; workoutTimer: TimerMode }) {
+  const { steps, session, index, setIndex } = props
   const nav = useNavigate()
   const qc = useQueryClient()
   const { t } = useI18n()
+  const { byId } = useExercises()
   const [unit] = useUnit()
-  const [mode, setMode] = useTimerMode()
+  // The workout sets the timer; the header button changes it for this session only.
+  const [override, setOverride] = useSetting<TimerMode | null>('timer:' + session.id, null)
+  const mode = override ?? props.workoutTimer
   const [overview, setOverview] = useState(false)
   const [timerSheet, setTimerSheet] = useState(false)
+  const [howTo, setHowTo] = useState<string | null>(null)
   const [timer, setTimerState] = useState<TimerState | null>(() => JSON.parse(localStorage.getItem(TIMER_KEY) ?? 'null'))
   const setTimer = useCallback((t: TimerState | null) => {
     if (t) localStorage.setItem(TIMER_KEY, JSON.stringify(t))
     else localStorage.removeItem(TIMER_KEY)
     setTimerState(t)
   }, [])
-  // Count-up for the reps set in progress (timer on, no countdown running).
-  const [clock, setClock] = useState<number | null>(null)
+  // Count-up for the reps set in progress (no countdown running).
+  const [clock, setClockState] = useState<number | null>(() => {
+    const c = JSON.parse(localStorage.getItem(CLOCK_KEY) ?? 'null') as { s: string; at: number } | null
+    return c?.s === session.id ? c.at : null
+  })
+  const setClock = useCallback(
+    (at: number | null) => {
+      if (at == null) localStorage.removeItem(CLOCK_KEY)
+      else localStorage.setItem(CLOCK_KEY, JSON.stringify({ s: session.id, at }))
+      setClockState(at)
+    },
+    [session.id],
+  )
   const now = useNow(timer || clock != null ? 250 : null)
   const logs = useLiveQuery(() => db.logs.where('sessionId').equals(session.id).toArray(), [session.id]) ?? []
   const step = steps[Math.min(index, steps.length - 1)]
@@ -95,6 +113,7 @@ function Player({ steps, session, index, setIndex }: { steps: WorkoutItem[]; ses
   const totalSets = steps.reduce((n, s) => n + expectedSets(s), 0)
   const elapsed = useElapsed(session.startedAt)
   const go = (i: number) => (setClock(null), setIndex(i))
+  const cur = firstUnit(steps, index, logs)
 
   // ── Timer engine ──────────────────────────────────────────────────────────
   const freshLogs = () => db.logs.where('sessionId').equals(session.id).toArray()
@@ -155,7 +174,7 @@ function Player({ steps, session, index, setIndex }: { steps: WorkoutItem[]; ses
       .then(setTimer)
       .finally(() => (busy.current = false))
   }, [now, timer]) // eslint-disable-line react-hooks/exhaustive-deps
-  // Timer off: "Go!" shows briefly, then the bar goes away.
+  // Timer off: "Go!" shows briefly, then the timer goes away.
   useEffect(() => {
     if (!timer?.ended || mode !== 'off') return
     const id = setTimeout(() => setTimer(null), 1500)
@@ -166,6 +185,11 @@ function Player({ steps, session, index, setIndex }: { steps: WorkoutItem[]; ses
     unlockAudio()
     setClock(null)
     setTimer(startTimer(u.workSec!, Date.now(), { phase: 'work', unit: u }))
+  }
+  const startUnit = (u: Unit) => {
+    unlockAudio()
+    if (u.workSec) startWork(u)
+    else setClock(Date.now())
   }
   const logged = async (u: Unit, weight: number, reps: number) => {
     unlockAudio()
@@ -181,6 +205,14 @@ function Player({ steps, session, index, setIndex }: { steps: WorkoutItem[]; ses
   const waitingNext = timer?.ended ? (timer.next ?? null) : undefined
   const continueLabel =
     waitingNext === null ? t('player.finish') : waitingNext && waitingNext.step !== index ? t('timer.next') : t('timer.start')
+  const onContinue =
+    mode === 'off'
+      ? undefined
+      : () => {
+          unlockAudio()
+          if (waitingNext === null) void finish()
+          else setTimer(begin(waitingNext ?? null, Date.now()))
+        }
   const running = timer?.phase === 'work' && !timer.ended ? timer.unit : undefined
 
   const finish = async () => {
@@ -189,9 +221,82 @@ function Player({ steps, session, index, setIndex }: { steps: WorkoutItem[]; ses
     await saveSession(done)
     await db.active.delete('active')
     setTimer(null)
+    setClock(null)
+    localStorage.removeItem('setting:timer:' + session.id)
     qc.invalidateQueries({ queryKey: ['logs'] })
     nav('/?done=' + session.id, { replace: true })
   }
+
+  // ── What the dial says ────────────────────────────────────────────────────
+  const stepName = (item?: WorkoutItem) =>
+    !item
+      ? ''
+      : item.kind === 'warmup'
+        ? t('player.warmupName', { label: item.label ?? '' })
+        : item.kind === 'circuit'
+          ? item.label || t('circuit.title')
+          : (byId.get(item.exerciseRef)?.name ?? t('player.exercise'))
+  const unitName = (u: Unit) => byId.get(u.exerciseRef)?.name ?? t('player.exercise')
+  const unitLabel = (u: Unit) => (steps[u.step]?.kind === 'circuit' ? t('circuit.round', { n: u.setNo, total: steps[u.step].sets }) : t('timer.setN', { n: u.setNo }))
+  let label = ''
+  let sub: string | undefined
+  if (timer?.phase === 'work') {
+    label = t('timer.work')
+    sub = timer.unit && (steps[timer.unit.step]?.kind === 'circuit' ? unitName(timer.unit) : unitLabel(timer.unit))
+  } else if (timer) {
+    label = timer.ended ? t('timer.restDone') : t('timer.rest')
+    const n = timer.next
+    const what =
+      n === null
+        ? t('player.finish')
+        : !n
+          ? undefined
+          : n.unit
+          ? steps[n.step]?.kind === 'exercise' && n.unit.itemId === steps[index]?.id
+            ? unitLabel(n.unit)
+            : unitName(n.unit)
+          : stepName(steps[n.step])
+    sub = what ? t('circuit.next', { name: what }) : undefined
+  } else if (clock != null) {
+    label = cur ? unitLabel(cur) : t('timer.work')
+    sub = step.kind === 'circuit' ? (cur ? unitName(cur) : undefined) : t('timer.clockHint')
+  }
+  const phase = JSON.stringify([timer?.phase, timer?.unit?.itemId, timer?.unit?.setNo, timer?.next?.step, timer?.next?.unit?.itemId, timer?.next?.unit?.setNo, !!timer?.ended, clock])
+  const pill = 'btn btn-bar absolute bottom-3'
+  const dial =
+    timer || clock != null ? (
+      <TimerDial timer={timer} now={now} clock={timer ? null : clock} label={label} sub={sub} go={!!timer?.ended && !onContinue}>
+        {timer && !timer.ended && (
+          <>
+            <button className={cx(pill, 'left-3')} onClick={() => setTimer(addTime(timer, 15, now))}>
+              +15s
+            </button>
+            <button className={cx(pill, 'right-3')} aria-label={timer.phase === 'work' ? t('timer.stop') : undefined} onClick={skip}>
+              {timer.phase === 'work' ? '✕' : t('timer.skip')}
+            </button>
+          </>
+        )}
+        {timer?.ended && onContinue && (
+          <button className={cx(pill, 'btn-primary right-3 px-6')} onClick={onContinue}>
+            {continueLabel}
+          </button>
+        )}
+        {!timer && (
+          <button className={cx(pill, 'right-3')} aria-label={t('timer.stop')} onClick={() => setClock(null)}>
+            ✕
+          </button>
+        )}
+      </TimerDial>
+    ) : null
+  // Nothing running: a Start pill over the demo when the timer is on (or the set is timed).
+  const startable = !timer && clock == null && cur && (mode !== 'off' || (step.kind === 'exercise' && cur.workSec)) && !(step.kind === 'circuit' && cur.workSec)
+  const start = startable ? (
+    <button className="btn btn-primary btn-bar absolute bottom-3 left-3 shadow-lg" onClick={() => startUnit(cur)}>
+      ▶ {cur.workSec ? t('player.startTimed', { n: cur.workSec }) : step.kind === 'circuit' ? t('timer.start') : t('timer.startSet', { n: cur.setNo })}
+    </button>
+  ) : null
+  const left = timer ? remainingSec(timer, now) : clock != null ? (now - clock) / 1000 : 0
+  const stage = (media: ReactNode) => <Stage media={media} dial={dial} start={start} chip={timer?.ended ? '0:00' : formatDuration(left)} phase={phase} />
 
   return (
     <div className="mx-auto max-w-xl px-4 pb-48">
@@ -204,10 +309,19 @@ function Player({ steps, session, index, setIndex }: { steps: WorkoutItem[]; ses
               {t('player.progress', { time: elapsed, done: logs.length, total: totalSets, step: index + 1, steps: steps.length })}
             </span>
           </button>
-          <button className={cx('btn btn-bar w-10 px-0', mode !== 'off' && 'text-chalk')} aria-label={t('player.timer')} onClick={() => setTimerSheet(true)}>
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke={mode !== 'off' ? 'url(#brand-stroke)' : 'currentColor'} strokeWidth="2" strokeLinecap="round" aria-hidden>
-              <circle cx="12" cy="13.5" r="7.5" />
-              <path d="M12 9.5v4l2.5 1.5M10 2.5h4M12 2.5V6" />
+          <button className="btn btn-bar relative w-10 px-0" aria-label={t('player.timer')} onClick={() => setTimerSheet(true)}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" strokeWidth="2" strokeLinecap="round" aria-hidden>
+              <defs>
+                <linearGradient id="player-timer-icon" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0" stopColor="#ff3b4e" />
+                  <stop offset="0.52" stopColor="#b23cff" />
+                  <stop offset="1" stopColor="#3d6bff" />
+                </linearGradient>
+              </defs>
+              <g stroke={mode !== 'off' ? 'url(#player-timer-icon)' : 'currentColor'}>
+                <circle cx="12" cy="13.5" r="7.5" />
+                <path d="M12 9.5v4l2.5 1.5M10 2.5h4M12 2.5V6" />
+              </g>
             </svg>
           </button>
           <button className="btn btn-primary btn-bar" onClick={finish}>{t('player.finish')}</button>
@@ -227,7 +341,7 @@ function Player({ steps, session, index, setIndex }: { steps: WorkoutItem[]; ses
       {step.kind === 'warmup' ? (
         <WarmupStep item={step} session={session} logs={logs} onNext={() => go(Math.min(index + 1, steps.length - 1))} />
       ) : step.kind === 'circuit' ? (
-        <CircuitStep key={step.id} item={step} stepIndex={index} logs={logs} running={running} onLog={logged} onStart={startWork} onUndo={(id) => deleteLog(id)} />
+        <CircuitStep key={step.id} item={step} stepIndex={index} logs={logs} running={running} stage={stage} onHowTo={setHowTo} onLog={logged} onStart={startWork} onUndo={(id) => deleteLog(id)} />
       ) : (
         <ExerciseStep
           key={step.id}
@@ -236,6 +350,8 @@ function Player({ steps, session, index, setIndex }: { steps: WorkoutItem[]; ses
           session={session}
           logs={logs.filter((l) => l.itemId === step.id)}
           running={running}
+          stage={stage}
+          onHowTo={setHowTo}
           onLog={logged}
           onStart={startWork}
         />
@@ -251,53 +367,103 @@ function Player({ steps, session, index, setIndex }: { steps: WorkoutItem[]; ses
           )}
         </div>
       </div>
-      <TimerBar
-        timer={timer}
-        now={now}
-        clock={timer || mode === 'off' ? null : clock}
-        onChange={setTimer}
-        onSkip={skip}
-        continueLabel={continueLabel}
-        onContinue={
-          mode === 'off'
-            ? undefined
-            : () => {
-                unlockAudio()
-                if (waitingNext === null) void finish()
-                else setTimer(begin(waitingNext ?? null, Date.now()))
-              }
-        }
-      />
+      {/* A warmup has no demo to swap for the dial: the timer shows as a bar there. */}
+      {step.kind === 'warmup' && (
+        <TimerBar timer={timer} now={now} clock={timer ? null : clock} onChange={setTimer} onSkip={skip} continueLabel={continueLabel} onContinue={onContinue} />
+      )}
 
       <Sheet open={overview} onClose={() => setOverview(false)} title={session.title}>
-        <ol>
+        <ol className="flex flex-col gap-2">
           {steps.map((s, i) => (
-            <OverviewRow key={s.id} item={s} n={i + 1} current={i === index} done={doneBy(s)} onClick={() => { go(i); setOverview(false) }} />
+            <OverviewRow key={s.id} item={s} name={stepName(s)} n={i + 1} current={i === index} done={doneBy(s)} onClick={() => { go(i); setOverview(false) }} />
           ))}
         </ol>
       </Sheet>
       <Sheet open={timerSheet} onClose={() => setTimerSheet(false)} title={t('timer.title')}>
-        <TimerModePicker mode={mode} onChange={setMode} />
+        <TimerModePicker mode={mode} onChange={setOverride} />
+        <p className="meta mt-3">{t('timer.sessionOnly')}</p>
       </Sheet>
+      <HowToSheet exerciseRef={howTo} onClose={() => setHowTo(null)} />
     </div>
   )
 }
 
-function OverviewRow({ item, n, current, done, onClick }: { item: WorkoutItem; n: number; current: boolean; done: number; onClick: () => void }) {
+/**
+ * The 4:3 box at the top of a step. Shows the demo, or the timer dial while a countdown or set
+ * clock runs; a chip in the corner flips between the two (it shows the time while the demo is up).
+ * A new phase brings the dial back.
+ */
+function Stage({ media, dial, start, chip, phase }: { media: ReactNode; dial: ReactNode; start: ReactNode; chip: string; phase: string }) {
+  const { t } = useI18n()
+  // The phase in which the demo was asked for; any other phase shows the dial again.
+  const [demoIn, setDemoIn] = useState<string | null>(null)
+  const demo = !!dial && demoIn === phase
+  if (!dial && !media) return null
+  return (
+    <div className="relative mt-2 aspect-[4/3] w-full overflow-hidden rounded-[22px] bg-white/5">
+      {dial && !demo ? dial : (media ?? null)}
+      {dial && (
+        <button
+          className="absolute top-2.5 right-2.5 min-h-9 rounded-full bg-ink/75 px-3.5 font-mono text-[13px] text-chalk backdrop-blur-md"
+          aria-label={demo ? t('timer.show') : t('timer.demo')}
+          onClick={() => setDemoIn(demo ? null : phase)}
+        >
+          {demo ? `◷ ${chip}` : t('timer.demo')}
+        </button>
+      )}
+      {!dial && start}
+    </div>
+  )
+}
+
+function HowToSheet({ exerciseRef, onClose }: { exerciseRef: string | null; onClose: () => void }) {
   const { byId } = useExercises()
   const { t } = useI18n()
-  const name =
-    item.kind === 'warmup'
-      ? t('player.warmupName', { label: item.label ?? '' })
-      : item.kind === 'circuit'
-        ? item.label || t('circuit.title')
-        : (byId.get(item.exerciseRef)?.name ?? t('player.exercise'))
+  const details = useExerciseDetails(exerciseRef ?? '')
+  const ex = exerciseRef ? byId.get(exerciseRef) : undefined
+  return (
+    <Sheet open={!!exerciseRef} onClose={onClose} title={ex?.name ?? t('player.howTo')}>
+      {ex && <ExerciseMedia exercise={ex} className="aspect-[4/3] w-full rounded-[18px]" />}
+      {details === undefined ? (
+        <div className="mt-3">
+          <Skeleton rows={1} height={120} />
+        </div>
+      ) : details.instructions.length > 0 ? (
+        <ol className="mt-3 flex flex-col gap-2">
+          {details.instructions.map((s, i) => (
+            <li key={i} className="tile flex gap-3 px-4 py-3 leading-relaxed">
+              <span className="w-5 shrink-0 pt-0.5 font-mono text-[14px] text-faint">{i + 1}</span>
+              <span>{s}</span>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className="mt-4 text-dim">{t('exercise.noSteps')}</p>
+      )}
+    </Sheet>
+  )
+}
+
+/** Round exercise thumbnail, like the workout cards. */
+function Thumb({ exerciseRef, size = 'h-10 w-10' }: { exerciseRef: string; size?: string }) {
+  const { byId } = useExercises()
+  const ex = byId.get(exerciseRef)
+  return (
+    <span className={cx(size, 'shrink-0 overflow-hidden rounded-full', ex ? 'bg-white' : 'bg-white/8')}>
+      {ex && <ExerciseMedia exercise={ex} variant="thumb" className="h-full w-full rounded-none" />}
+    </span>
+  )
+}
+
+function OverviewRow({ item, name, n, current, done, onClick }: { item: WorkoutItem; name: string; n: number; current: boolean; done: number; onClick: () => void }) {
   const total = expectedSets(item)
+  const ref = item.kind === 'circuit' ? item.children?.[0]?.exerciseRef : item.kind === 'exercise' ? item.exerciseRef : undefined
   return (
     <li>
-      <button className="flex w-full items-center gap-3 py-2.5 text-left" onClick={onClick}>
-        <span className={cx('w-5 font-mono text-xs', current ? 'text-blue' : 'text-faint')}>{n}</span>
-        <span className={cx('flex-1 truncate', current && 'font-semibold')}>{name}</span>
+      <button className={cx('tile flex min-h-14 w-full items-center gap-3 py-2 pr-4 pl-2 text-left', current && 'is-selected')} onClick={onClick}>
+        {ref ? <Thumb exerciseRef={ref} /> : <span className="h-10 w-10 shrink-0" />}
+        <span className="w-5 shrink-0 font-mono text-xs text-faint">{n}</span>
+        <span className={cx('min-w-0 flex-1 truncate', current && 'font-semibold')}>{name}</span>
         {total > 0 && <span className={cx('font-mono text-xs', done >= total ? 'text-blue' : 'text-dim')}>{done}/{total}</span>}
       </button>
     </li>
@@ -327,11 +493,16 @@ function WarmupStep({ item, session, logs, onNext }: { item: WorkoutItem; sessio
 type StepProps = {
   stepIndex: number
   running?: Unit
+  /** Renders the 4:3 box: the demo given here, or the timer dial. */
+  stage: (media: ReactNode) => ReactNode
+  onHowTo: (exerciseRef: string) => void
   onLog: (u: Unit, weight: number, reps: number) => void
   onStart: (u: Unit) => void
 }
 
-function ExerciseStep({ item, session, logs, stepIndex, running, onLog, onStart }: StepProps & { item: WorkoutItem; session: WorkoutSession; logs: SetLog[] }) {
+const SET_GRID = 'grid grid-cols-[28px_1fr_1fr_1fr_44px] items-center gap-2 pr-1.5 pl-3'
+
+function ExerciseStep({ item, session, logs, stepIndex, running, stage, onHowTo, onLog, onStart }: StepProps & { item: WorkoutItem; session: WorkoutSession; logs: SetLog[] }) {
   const { byId } = useExercises()
   const ex = byId.get(item.exerciseRef)
   const { t } = useI18n()
@@ -350,29 +521,38 @@ function ExerciseStep({ item, session, logs, stepIndex, running, onLog, onStart 
   const count = Math.max(item.sets + extra, ...logs.map((l) => l.setNo))
   const targetReps = parseInt(item.reps, 10)
   const unitOf = (setNo: number): Unit => ({ step: stepIndex, itemId: item.id, exerciseRef: item.exerciseRef, setNo, workSec: item.workSec })
+  const nums = Array.from({ length: count }, (_, i) => i + 1)
+  const current = nums.find((n) => !logs.some((l) => l.setNo === n))
 
   return (
     <section>
-      {ex && <ExerciseMedia exercise={ex} className="mt-2 aspect-[4/3] w-full rounded-[16px]" />}
+      {stage(ex && <ExerciseMedia exercise={ex} className="h-full w-full rounded-none" />)}
       <div className="mt-3 flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <h1 className="display text-[28px] leading-none">{ex?.name ?? t('player.exercise')}</h1>
           <p className="mt-1.5 font-mono text-[15px] text-dim">{prescription(item, t)}</p>
         </div>
-        {ex && <Link className="btn btn-bar" to={'/exercise/' + encodeURIComponent(ex.id)}>{t('player.howTo')}</Link>}
+        {ex && (
+          <button className="btn btn-bar" onClick={() => onHowTo(ex.id)}>
+            {t('player.howTo')}
+          </button>
+        )}
       </div>
-      {item.notes && <p className="glass mt-3 px-4 py-3 text-[15px]">{item.notes}</p>}
+      {item.notes && <p className="tile mt-3 px-4 py-3 text-[15px]">{item.notes}</p>}
 
-      <div className="mt-4 grid grid-cols-[28px_1fr_1fr_1fr_48px] items-center gap-2">
+      <div className={cx(SET_GRID, 'mt-4 mb-1.5')}>
         <span className="label">{t('player.set')}</span>
         <span className="label">{t('player.last')}</span>
         <span className="label">{unit}</span>
         <span className="label">{item.workSec ? t('editor.modeTime') : t('player.reps')}</span>
         <span />
-        {Array.from({ length: count }, (_, i) => i + 1).map((n) => (
+      </div>
+      <ol className="flex flex-col gap-1.5">
+        {nums.map((n) => (
           <SetRow
             key={n}
             n={n}
+            current={n === current}
             log={logs.find((l) => l.setNo === n)}
             prev={prev.get(n) ?? prev.get(prev.size)}
             workSec={item.workSec}
@@ -384,7 +564,7 @@ function ExerciseStep({ item, session, logs, stepIndex, running, onLog, onStart 
             onUndo={(id) => deleteLog(id)}
           />
         ))}
-      </div>
+      </ol>
       <button className="btn btn-ghost btn-sm mt-2 w-full" onClick={() => setExtra(extra + 1)}>{t('player.addSet')}</button>
     </section>
   )
@@ -394,7 +574,7 @@ function ExerciseStep({ item, session, logs, stepIndex, running, onLog, onStart 
  * A circuit: the current exercise of the current round, big, with its reps/kg and Done (or Start
  * for a timed one), then the round's exercises with ticks. The position comes from the logs.
  */
-function CircuitStep({ item, stepIndex, logs, running, onLog, onStart, onUndo }: StepProps & { item: WorkoutItem; logs: SetLog[]; onUndo: (id: string) => void }) {
+function CircuitStep({ item, stepIndex, logs, running, stage, onHowTo, onLog, onStart, onUndo }: StepProps & { item: WorkoutItem; logs: SetLog[]; onUndo: (id: string) => void }) {
   const { byId } = useExercises()
   const { t } = useI18n()
   const [unit] = useUnit()
@@ -409,35 +589,43 @@ function CircuitStep({ item, stepIndex, logs, running, onLog, onStart, onUndo }:
 
   return (
     <section>
-      <p className="label mt-2">
-        {item.label || t('circuit.title')} · {at ? t('circuit.round', { n: round, total: item.sets }) : t('circuit.done')}
-      </p>
       {kid && u ? (
         <>
-          {ex && <ExerciseMedia exercise={ex} className="mt-2 aspect-[4/3] w-full rounded-[16px]" />}
-          <div className="mt-3 flex items-start gap-2">
+          {stage(ex && <ExerciseMedia exercise={ex} className="h-full w-full rounded-none" />)}
+          <p className="label mt-3">
+            {item.label || t('circuit.title')} · {t('circuit.round', { n: round, total: item.sets })}
+          </p>
+          <div className="mt-1.5 flex items-start gap-2">
             <div className="min-w-0 flex-1">
               <h1 className="display text-[28px] leading-none">{ex?.name ?? t('player.exercise')}</h1>
               <p className="mt-1.5 font-mono text-[15px] text-dim">{circuitDose(kid, t)}</p>
             </div>
-            {ex && <Link className="btn btn-bar" to={'/exercise/' + encodeURIComponent(ex.id)}>{t('player.howTo')}</Link>}
+            {ex && (
+              <button className="btn btn-bar" onClick={() => onHowTo(ex.id)}>
+                {t('player.howTo')}
+              </button>
+            )}
           </div>
           <CircuitInput key={`${kid.id}#${round}`} kid={kid} unitLabel={unit} running={isRunning} onDone={(w, r) => onLog(u, w, r)} onStart={() => onStart(u)} />
         </>
       ) : (
-        <p className="glass mt-3 px-4 py-6 text-center text-lg font-semibold">{t('circuit.done')}</p>
+        <>
+          {stage(null)}
+          <p className="tile mt-3 px-4 py-6 text-center text-lg font-semibold">{t('circuit.done')}</p>
+        </>
       )}
-      <ol className="glass mt-4 px-2 py-1">
+      <ol className="mt-4 flex flex-col gap-1.5">
         {kids.map((k, i) => {
           const done = logOf(k, round)
-          const name = byId.get(k.exerciseRef)?.name ?? t('player.exercise')
+          const on = at?.index === i
           return (
-            <li key={k.id} className={cx('flex h-12 items-center gap-3 rounded-[10px] px-2', at?.index === i && 'selected')}>
-              <span className="w-5 font-mono text-xs text-faint">{String.fromCharCode(97 + i)}</span>
-              <span className={cx('min-w-0 flex-1 truncate', at?.index === i && 'font-semibold')}>{name}</span>
+            <li key={k.id} className={cx('tile flex h-14 items-center gap-3 pr-2 pl-2', on && 'is-selected')}>
+              <Thumb exerciseRef={k.exerciseRef} />
+              <span className="w-3 shrink-0 font-mono text-xs text-faint">{String.fromCharCode(97 + i)}</span>
+              <span className={cx('min-w-0 flex-1 truncate', on && 'font-semibold')}>{byId.get(k.exerciseRef)?.name ?? t('player.exercise')}</span>
               <span className="meta shrink-0">{circuitDose(k, t)}</span>
               <button
-                className={cx('h-8 w-8 shrink-0 rounded-full text-[14px] font-bold', done ? 'bg-blue text-white' : 'bg-white/8 text-faint')}
+                className={cx('h-9 w-9 shrink-0 rounded-full text-[14px] font-bold', done ? 'bg-blue text-white' : 'bg-white/8 text-faint')}
                 disabled={!done}
                 aria-label={done ? t('player.undoSet', { n: round }) : undefined}
                 onClick={() => done && onUndo(done.id)}
@@ -481,6 +669,7 @@ function CircuitInput({ kid, unitLabel, running, onDone, onStart }: { kid: Worko
 
 function SetRow(props: {
   n: number
+  current: boolean
   log?: SetLog
   prev?: SetLog
   workSec?: number
@@ -501,11 +690,11 @@ function SetRow(props: {
   }, [props.defaultWeight])
   const done = !!log
   return (
-    <>
-      <span className={cx('font-mono text-sm', done ? 'text-blue' : 'text-dim')}>{props.n}</span>
+    <li className={cx('tile py-1.5', SET_GRID, props.current && 'is-selected')}>
+      <span className={cx('font-mono text-sm', done ? 'text-blue' : props.current ? 'text-chalk' : 'text-dim')}>{props.n}</span>
       <span className="truncate font-mono text-xs text-faint">{prev ? (workSec ? `${prev.reps}s` : `${prev.weight}×${prev.reps}`) : '—'}</span>
       <input
-        className={cx('field px-1 text-center font-mono', done && 'opacity-60')}
+        className={cx('field px-1 py-2.5 text-center font-mono', done && 'opacity-60')}
         inputMode="decimal"
         value={weight}
         disabled={done}
@@ -517,7 +706,7 @@ function SetRow(props: {
         <span className={cx('text-center font-mono', done ? 'text-dim' : 'text-chalk')}>{workSec}s</span>
       ) : (
         <input
-          className={cx('field px-1 text-center font-mono', done && 'opacity-60')}
+          className={cx('field px-1 py-2.5 text-center font-mono', done && 'opacity-60')}
           inputMode="numeric"
           value={reps}
           disabled={done}
@@ -530,12 +719,12 @@ function SetRow(props: {
         aria-label={done ? t('player.undoSet', { n: props.n }) : workSec ? t('player.startTimed', { n: workSec }) : t('player.logSet', { n: props.n })}
         aria-pressed={done}
         disabled={props.running}
-        className={cx('h-11 rounded-[12px] font-bold', done ? 'bg-blue text-white' : props.running ? 'bg-[image:var(--brand)] text-white' : 'bg-white/8 text-faint')}
+        className={cx('h-11 w-11 rounded-full font-bold', done ? 'bg-blue text-white' : props.running ? 'bg-[image:var(--brand)] text-white' : props.current ? 'bg-white/15 text-chalk' : 'bg-white/8 text-faint')}
         onClick={() => (done ? props.onUndo(log.id) : workSec ? props.onStart() : props.onDone(Number(weight) || 0, parseInt(reps, 10) || 0))}
       >
         {done ? '✓' : workSec ? (props.running ? '…' : '▶') : '✓'}
       </button>
-    </>
+    </li>
   )
 }
 

@@ -77,8 +77,7 @@ export function useSetting<T>(key: string, initial: T) {
 export const useUnit = () => useSetting<'kg' | 'lb'>('unit', 'kg')
 export const useDefaultRest = () => useSetting<number>('rest', 90)
 /** Workout timer: off (rest countdown only), auto (next set/exercise starts by itself) or wait (for a tap). */
-export type TimerMode = 'off' | 'auto' | 'wait'
-export const useTimerMode = () => useSetting<TimerMode>('timer', 'off')
+export type { TimerMode } from './types'
 
 /** True while the user scrolls down (hide chrome), false when scrolling up or near the top/bottom. */
 export function useScrollingDown(threshold = 8) {

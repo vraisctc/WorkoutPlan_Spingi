@@ -1,6 +1,6 @@
 import { PGlite } from '@electric-sql/pglite'
 // Runs the migrations in an in-memory Postgres (PGlite) with stubbed Supabase auth/storage
-// schemas: 001 -> 002 -> v1 seed -> 003 -> 002 -> v2 checks + friendships seed -> 004 -> 002.
+// schemas: 001 -> 002 -> v1 seed -> 003 -> 002 -> v2 checks + friendships seed -> 004 -> 002 -> 005 -> 002.
 // Checks each data migration and the row-level security rules as followers, people they
 // follow, strangers and a signed-out visitor.
 // Usage: npm run test:rls
@@ -313,5 +313,26 @@ for (const t of ['profiles', 'workouts', 'workout_shares', 'follows', 'invites',
 for (const f of [`accept_invite('${code}')`, `follow_back('${ALICE}')`, `unfollow('${ALICE}')`, `remove_follower('${ALICE}')`, `i_follow('${ALICE}')`, `follows_me('${ALICE}')`, `owns_workout('${PPL}')`, `is_shared_with_me('${PPL}')`, `* from get_shared_workout('55555555-5555-5555-5555-555555555555')`]) {
   check(`anon denied ${f.replace(/\(.*/, '').replace('* from ', '')} (v3)`, await throws(() => asAnon(`select ${f}`)))
 }
+
+// ───────── v5: per-workout timer (005) ─────────
+const before005 = (await asAdmin(`select id, title, items from workouts order by id`)).rows
+await db.exec('reset role')
+await db.exec(sql('005_workout_timer.sql'))
+const after005 = await privileges()
+check('005 re-runs (idempotent)', !(await throws(() => db.exec(sql('005_workout_timer.sql')))))
+check('002 re-runs after 005', !(await throws(() => db.exec(sql('002_grants.sql')))) && (await privileges()) === after005)
+check('workouts gained timer', (await cols('workouts')).includes('timer'))
+check('existing workouts default to timer off', (await asAdmin(`select distinct timer from workouts`)).rows.every((r) => r.timer === 'off'))
+check('005 keeps workout data', same((await asAdmin(`select id, title, items from workouts order by id`)).rows, before005))
+check('owner can set timer', (await rows(ALICE, `update workouts set timer='auto' where id='${PPL}' returning timer`))[0]?.timer === 'auto')
+check('timer rejects unknown values', await throws(() => as(ALICE, `update workouts set timer='fast' where id='${PPL}'`)))
+// Bob still shares his copy with Alice (remove_follower kept it).
+check('owner sets timer on a shared workout', (await rows(BOB, `update workouts set timer='wait' where id='${COPY}' returning timer`))[0]?.timer === 'wait')
+check('shared user reads timer', (await rows(ALICE, `select timer from workouts where id='${COPY}'`))[0]?.timer === 'wait')
+check('shared user cannot change timer', (await rows(ALICE, `update workouts set timer='off' where id='${COPY}' returning id`)).length === 0)
+check('owner can insert with timer', (await rows(ALICE, `insert into workouts (title, timer) values ('Timed', 'wait') returning timer`))[0]?.timer === 'wait')
+const shareTok = (await asAdmin(`select share_token from workouts where id='${PPL}'`)).rows[0]?.share_token
+check('share link returns timer', !!shareTok && (await rows(CAROL, `select timer from get_shared_workout('${shareTok}')`))[0]?.timer === 'auto')
+check('anon denied workouts (v5)', await throws(() => asAnon(`select timer from workouts`)))
 
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED'); process.exit(fails ? 1 : 0)

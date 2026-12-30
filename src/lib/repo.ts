@@ -33,6 +33,8 @@ type WorkoutRow = {
   description: string
   weekdays: number[] | null
   items: Workout['items'] | null
+  /** Added by 005_workout_timer.sql. */
+  timer?: Workout['timer'] | null
   source_workout_id: string | null
   updated_at: string
   owner?: { display_name: string; avatar_url?: string | null } | null
@@ -45,6 +47,7 @@ const fromRow = (r: WorkoutRow, me: string): Workout => ({
   description: r.description,
   weekdays: r.weekdays ?? [],
   items: r.items ?? [],
+  timer: r.timer ?? 'off',
   sourceWorkoutId: r.source_workout_id,
   updatedAt: r.updated_at,
   sharedWithMe: r.owner_id !== me,
@@ -96,6 +99,7 @@ export async function saveWorkout(w: Workout): Promise<Workout> {
         description: next.description,
         weekdays: next.weekdays,
         items: next.items,
+        timer: next.timer ?? 'off',
         source_workout_id: next.sourceWorkoutId ?? null,
         updated_at: next.updatedAt,
       }),
@@ -123,7 +127,8 @@ export async function copyWorkout(src: Workout, title = src.title): Promise<Work
     title,
     description: src.description,
     weekdays: src.weekdays,
-    items: src.items.map((i) => ({ ...i, id: uid() })),
+    items: src.items.map((i) => ({ ...i, id: uid(), children: i.children?.map((c) => ({ ...c, id: uid() })) })),
+    timer: src.timer ?? 'off',
     sourceWorkoutId: supabase ? src.id : null,
     updatedAt: '',
   })

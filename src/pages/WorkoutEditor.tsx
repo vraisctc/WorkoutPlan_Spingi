@@ -10,10 +10,10 @@ import { Empty, ErrorNote, Page, Skeleton } from '../components/Page'
 import { Sheet } from '../components/Sheet'
 import { circuitDose, prescription, workoutMeta } from '../components/WorkoutBits'
 import { useAuth } from '../lib/auth'
-import { useDefaultRest, useExercises } from '../lib/hooks'
+import { useDefaultRest, useExercises, useUnit } from '../lib/hooks'
 import { useI18n } from '../lib/i18n'
 import { deleteWorkout, draftWorkout, getWorkout, saveWorkout } from '../lib/repo'
-import type { Exercise, Workout, WorkoutItem } from '../lib/types'
+import type { Exercise, TimerMode, Workout, WorkoutItem } from '../lib/types'
 import { flatExercises } from '../lib/workout'
 import { cx, uid } from '../lib/util'
 import { ShareSheet } from './ShareSheet'
@@ -45,7 +45,7 @@ export default function WorkoutEditor() {
 }
 
 const same = (a: Workout, b: Workout) =>
-  JSON.stringify([a.title, a.description, a.weekdays, a.items]) === JSON.stringify([b.title, b.description, b.weekdays, b.items])
+  JSON.stringify([a.title, a.description, a.weekdays, a.timer ?? 'off', a.items]) === JSON.stringify([b.title, b.description, b.weekdays, b.timer ?? 'off', b.items])
 
 function Editor({ initial, isNew }: { initial: Workout; isNew: boolean }) {
   const nav = useNavigate()
@@ -192,6 +192,8 @@ function Editor({ initial, isNew }: { initial: Workout; isNew: boolean }) {
         })}
       </div>
 
+      <TimerChoice mode={w.timer ?? 'off'} onChange={(timer) => setW((cur) => ({ ...cur, timer }))} />
+
       <h2 className="label mt-6 mb-2">{t('editor.exercises')}</h2>
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
         <SortableContext items={w.items.map((i) => i.id)} strategy={verticalListSortingStrategy}>
@@ -272,6 +274,7 @@ function ItemRow(props: {
   const { item } = props
   const { byId } = useExercises()
   const { t } = useI18n()
+  const [unit] = useUnit()
   const ex = byId.get(item.exerciseRef)
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: item.id })
   const style = { transform: CSS.Transform.toString(transform), transition, zIndex: isDragging ? 10 : undefined }
@@ -328,9 +331,10 @@ function ItemRow(props: {
             <TextField label={t('editor.reps')} value={item.reps} onChange={(v) => props.onChange({ reps: v })} />
           )}
           <TextField label={t('editor.rpe')} value={item.rpe ?? ''} onChange={(v) => props.onChange({ rpe: v || undefined })} />
-          <NumField label={t('editor.restSec')} value={item.restSec} step={15} onChange={(v) => props.onChange({ restSec: v })} />
-          <div className="col-span-4">
-            <TextField label={t('editor.target')} value={item.targetWeight?.toString() ?? ''} inputMode="decimal" onChange={(v) => props.onChange({ targetWeight: v ? Number(v.replace(',', '.')) || 0 : undefined })} />
+          <TextField label={unit} value={item.targetWeight?.toString() ?? ''} inputMode="decimal" onChange={(v) => props.onChange({ targetWeight: v ? Number(v.replace(',', '.')) || 0 : undefined })} />
+          <div className="col-span-4 grid grid-cols-2 items-end gap-2">
+            <NumField label={t('editor.restSec')} value={item.restSec} step={15} onChange={(v) => props.onChange({ restSec: v })} />
+            <NumField label={t('editor.restAfterEx')} value={item.restAfterSec ?? item.restSec} step={15} onChange={(v) => props.onChange({ restAfterSec: v })} />
           </div>
           <label className="col-span-4">
             <span className="label">{t('editor.notes')}</span>
@@ -342,6 +346,25 @@ function ItemRow(props: {
         </div>
       )}
     </li>
+  )
+}
+
+/** The workout's timer: Off | Auto | On tap, with a line on what the choice does. */
+function TimerChoice({ mode, onChange }: { mode: TimerMode; onChange: (m: TimerMode) => void }) {
+  const { t } = useI18n()
+  const short: Record<TimerMode, string> = { off: t('timer.off'), auto: t('timer.autoShort'), wait: t('timer.waitShort') }
+  return (
+    <section className="mt-5">
+      <h2 className="label mb-2">{t('timer.title')}</h2>
+      <div className="grid grid-cols-3 gap-1.5" role="group" aria-label={t('timer.title')}>
+        {(['off', 'auto', 'wait'] as const).map((m) => (
+          <button key={m} aria-pressed={mode === m} className="chip text-center" onClick={() => onChange(m)}>
+            {short[m]}
+          </button>
+        ))}
+      </div>
+      <p className="meta mt-2">{t(`timer.${mode}Hint`)}</p>
+    </section>
   )
 }
 

@@ -21,6 +21,7 @@ export function prescription(i: WorkoutItem, t: T) {
     i.rpe && `RPE ${i.rpe}`,
     i.targetWeight != null && `${i.targetWeight}`,
     i.restSec ? t('workout.rest', { n: i.restSec }) : null,
+    i.restAfterSec != null && i.restAfterSec !== i.restSec ? t('workout.restAfter', { n: i.restAfterSec }) : null,
   ]
     .filter(Boolean)
     .join(' · ')

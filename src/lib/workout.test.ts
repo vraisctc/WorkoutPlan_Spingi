@@ -51,6 +51,10 @@ describe('estimateMinutes with timed sets and circuits', () => {
     // 3 × 60 s work + 2 × 60 s rest + 60 s = 360 s → 6 min → 5
     expect(estimateMinutes([ex('p', { workSec: 60, restSec: 60 })])).toBe(5)
   })
+  it('uses the rest after an exercise instead of the 1 min station change', () => {
+    // 3 × 40 s + 2 × 90 s + 600 s after = 900 s = 15 min
+    expect(estimateMinutes([ex('p', { restAfterSec: 600 })])).toBe(15)
+  })
   it('counts circuit rounds, short rests and the long rest', () => {
     // round = 40 + 30 + 40 + 2 × 15 = 140 s; 2 rounds + 60 s rest + 60 s change = 400 s → ~7 min → 5
     expect(estimateMinutes([circuit])).toBe(5)
