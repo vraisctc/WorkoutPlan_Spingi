@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useT } from '../lib/i18n'
 
 /**
  * Every screen uses this frame, so titles, padding and the scroll area line up across tabs:
@@ -21,14 +22,15 @@ export function Page({
   compact?: boolean
 }) {
   const nav = useNavigate()
+  const t = useT()
   return (
     <div className="page-in mx-auto min-h-dvh max-w-xl px-4 pb-[calc(var(--nav-h)+env(safe-area-inset-bottom)+48px)]">
       <header className="pt-safe sticky top-0 z-20 -mx-4 px-4">
         <div className="absolute inset-0 -z-10 bg-gradient-to-b from-ink via-ink/85 to-transparent" />
         <div className="flex h-14 items-center gap-2">
           {back && (
-            <button className="btn btn-ghost btn-sm -ml-3" onClick={() => (history.length > 1 ? nav(-1) : nav('/'))} aria-label="Back">
-              ‹ Back
+            <button className="btn btn-ghost btn-sm -ml-3" onClick={() => (history.length > 1 ? nav(-1) : nav('/'))} aria-label={t('back')}>
+              ‹ {t('back')}
             </button>
           )}
           {compact ? <h1 className="min-w-0 flex-1 truncate text-lg font-semibold">{title}</h1> : <span className="flex-1" />}
@@ -43,7 +45,7 @@ export function Page({
 
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return (
-    <div className="glass px-5 py-10 text-center">
+    <div className="glass px-4 py-7 text-center">
       <p className="text-lg font-semibold">{title}</p>
       {children && <div className="mt-2 text-dim">{children}</div>}
     </div>
@@ -62,7 +64,7 @@ export function ErrorNote({ error }: { error: unknown }) {
 /** Placeholder rows while the first load runs, sized like the real content so nothing jumps. */
 export function Skeleton({ rows = 3, height = 84 }: { rows?: number; height?: number }) {
   return (
-    <div className="flex flex-col gap-3" aria-hidden>
+    <div className="flex flex-col gap-2" aria-hidden>
       {Array.from({ length: rows }, (_, i) => (
         <div key={i} className="glass animate-pulse opacity-60" style={{ height }} />
       ))}

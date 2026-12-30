@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { ErrorNote } from '../components/Page'
+import { LANGS, useI18n, type T } from '../lib/i18n'
 import { supabase } from '../lib/supabase'
 import { cx } from '../lib/util'
 
@@ -12,9 +13,22 @@ import { cx } from '../lib/util'
 export default function Login({ reason }: { reason?: string }) {
   const [stage, setStage] = useState<'intro' | 'form'>('intro')
   const intro = stage === 'intro'
+  const { t, lang, setLang } = useI18n()
 
   return (
-    <div className="pt-safe pb-safe mx-auto flex min-h-dvh max-w-sm flex-col items-center px-6">
+    <div className="pt-safe pb-safe relative mx-auto flex min-h-dvh max-w-sm flex-col items-center px-6">
+      <div className="absolute top-[max(env(safe-area-inset-top),12px)] right-4 z-10 flex rounded-full bg-white/8 p-0.5" role="group" aria-label={t('profile.language')}>
+        {LANGS.map((l) => (
+          <button
+            key={l}
+            aria-pressed={l === lang}
+            onClick={() => setLang(l)}
+            className={cx('h-8 rounded-full px-3 font-mono text-[12px] uppercase', l === lang ? 'bg-white/15 text-chalk' : 'text-faint')}
+          >
+            {l}
+          </button>
+        ))}
+      </div>
       <div className={cx('flex w-full flex-col items-center', intro ? 'flex-1 justify-center' : 'pt-8')}>
         <div
           className={cx('intro-card glass-strong overflow-hidden p-1.5', intro ? 'rounded-[28px]' : 'rounded-[20px]')}
@@ -36,7 +50,7 @@ export default function Login({ reason }: { reason?: string }) {
       {intro ? (
         <div className="intro-cta w-full pt-2 pb-12">
           <button className="btn btn-primary h-14 w-full text-lg" onClick={() => setStage('form')} autoFocus>
-            Spingiamo!
+            {t('login.cta')}
           </button>
         </div>
       ) : (
@@ -54,6 +68,7 @@ function AuthForm({ reason }: { reason?: string }) {
   const [error, setError] = useState<unknown>(null)
   const [note, setNote] = useState('')
   const signup = mode === 'signup'
+  const { t } = useI18n()
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -65,23 +80,23 @@ function AuthForm({ reason }: { reason?: string }) {
       ? await auth.signUp({ email: email.trim(), password })
       : await auth.signInWithPassword({ email: email.trim(), password })
     setBusy(false)
-    if (r.error) return setError(friendly(r.error.message))
+    if (r.error) return setError(friendly(r.error.message, t))
     // With email confirmation still on in Supabase, sign-up returns no session.
-    if (signup && !r.data.session) setNote('Account created, but Supabase is waiting for email confirmation. Turn off "Confirm email" in Supabase.')
+    if (signup && !r.data.session) setNote(t('login.pending'))
   }
 
   return (
     <div className="intro-form w-full pt-4 pb-12">
-      <h1 className="display text-center text-[28px]">{signup ? 'Create your account' : 'Welcome back'}</h1>
-      <p className="mt-1 text-center text-dim">{reason ?? 'Build workouts, share them with friends, log every set.'}</p>
+      <h1 className="display text-center text-[28px]">{signup ? t('login.create') : t('login.welcome')}</h1>
+      <p className="mt-1 text-center text-dim">{reason ?? t('login.tagline')}</p>
 
       <form className="glass mt-5 px-4 pt-4 pb-4" onSubmit={submit}>
         <label className="label" htmlFor="email">
-          Email
+          {t('login.email')}
         </label>
         <input id="email" className="field mt-1" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
         <label className="label mt-3 block" htmlFor="password">
-          Password
+          {t('login.password')}
         </label>
         <input
           id="password"
@@ -93,9 +108,9 @@ function AuthForm({ reason }: { reason?: string }) {
           value={password}
           onChange={(e) => setPassword(e.target.value)}
         />
-        {signup && <p className="mt-1 text-[13px] text-faint">At least 8 characters.</p>}
+        {signup && <p className="mt-1 text-[13px] text-faint">{t('login.min8')}</p>}
         <button className="btn btn-primary mt-4 w-full" disabled={busy}>
-          {busy ? '…' : signup ? 'Create account' : 'Sign in'}
+          {busy ? '…' : signup ? t('login.signUp') : t('login.signIn')}
         </button>
       </form>
 
@@ -108,7 +123,7 @@ function AuthForm({ reason }: { reason?: string }) {
           setNote('')
         }}
       >
-        {signup ? 'I already have an account' : 'New here? Create an account'}
+        {signup ? t('login.haveAccount') : t('login.newHere')}
       </button>
       {note && <p className="glass mt-3 px-4 py-3 text-[15px] text-dim">{note}</p>}
       <ErrorNote error={error} />
@@ -116,9 +131,9 @@ function AuthForm({ reason }: { reason?: string }) {
   )
 }
 
-function friendly(msg: string) {
-  if (/invalid login credentials/i.test(msg)) return 'Wrong email or password.'
-  if (/already registered/i.test(msg)) return 'That email already has an account. Sign in instead.'
-  if (/email not confirmed/i.test(msg)) return 'This account is waiting for email confirmation. Turn off "Confirm email" in Supabase.'
+function friendly(msg: string, t: T) {
+  if (/invalid login credentials/i.test(msg)) return t('login.errInvalid')
+  if (/already registered/i.test(msg)) return t('login.errRegistered')
+  if (/email not confirmed/i.test(msg)) return t('login.errUnconfirmed')
   return msg
 }

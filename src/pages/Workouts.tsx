@@ -1,114 +1,204 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Avatar } from '../components/Avatar'
 import { Empty, ErrorNote, Page, Skeleton } from '../components/Page'
-import { FloatingAction, ItemLine, WorkoutCard, exerciseCount } from '../components/WorkoutBits'
+import { Sheet } from '../components/Sheet'
+import { FloatingAction, ItemLine, WorkoutCard, exerciseCount, workoutMeta } from '../components/WorkoutBits'
 import { useAuth } from '../lib/auth'
 import { useWorkouts } from '../lib/hooks'
-import { copyWorkout } from '../lib/repo'
+import { useI18n } from '../lib/i18n'
+import { copyWorkout, deleteWorkout } from '../lib/repo'
 import type { Workout } from '../lib/types'
+import { cx } from '../lib/util'
 import { ShareSheet } from './ShareSheet'
 
-/** Overview (selectable cards) + details of the selected workout + floating "Start workout". */
+type Tab = 'overview' | 'details'
+
+/** By the first training day of the week, then name; unscheduled ones last. */
+const byWeek = (a: Workout, b: Workout) => (Math.min(...a.weekdays, 8) - Math.min(...b.weekdays, 8)) || a.title.localeCompare(b.title)
+
+/** Overview (selectable cards) and Details (the selected workout's exercises), as two tabs. */
 export default function Workouts() {
+  const { t } = useI18n()
   const workouts = useWorkouts()
   const [params, setParams] = useSearchParams()
   const list = workouts.data ?? []
-  const selected = list.find((w) => w.id === params.get('w')) ?? list[0]
-  const details = useRef<HTMLElement>(null)
-  const select = (w: Workout) => {
-    setParams({ w: w.id }, { replace: true })
-    requestAnimationFrame(() => details.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
-  }
-  const mine = list.filter((w) => !w.sharedWithMe)
-  const shared = list.filter((w) => w.sharedWithMe)
+  const mine = list.filter((w) => !w.sharedWithMe).sort(byWeek)
+  const shared = list.filter((w) => w.sharedWithMe).sort(byWeek)
+  const selected = list.find((w) => w.id === params.get('w')) ?? mine[0] ?? shared[0]
+  const tab: Tab = params.get('tab') === 'details' ? 'details' : 'overview'
+  const go = (next: { w?: string; tab?: Tab }) =>
+    setParams({ w: next.w ?? selected?.id ?? '', ...((next.tab ?? tab) === 'details' ? { tab: 'details' } : {}) }, { replace: true })
+  const [menuFor, setMenuFor] = useState<Workout | null>(null)
+  const [shareFor, setShareFor] = useState<Workout | null>(null)
+
+  const card = (w: Workout) => (
+    <li key={w.id}>
+      <WorkoutCard
+        w={w}
+        selected={w.id === selected?.id}
+        onSelect={() => go(w.id === selected?.id ? { tab: 'details' } : { w: w.id })}
+        onMore={() => setMenuFor(w)}
+      />
+    </li>
+  )
 
   return (
     <Page
-      title="Workouts"
+      title={t('workouts.title')}
       action={
         <Link to="/workout/new" className="btn btn-sm -mr-1">
-          + New
+          {t('workouts.new')}
         </Link>
       }
     >
+      <Tabs tab={tab} onChange={(next) => go({ tab: next })} />
       <ErrorNote error={workouts.error} />
-      {workouts.isLoading && <Skeleton rows={3} height={104} />}
-      {workouts.isSuccess && !list.length && (
-        <Empty title="No workouts yet">Tap New, give it a name and pick exercises from the library.</Empty>
+      {workouts.isLoading && !list.length ? (
+        <Skeleton rows={3} height={88} />
+      ) : !list.length ? (
+        <Empty title={t('workouts.emptyTitle')}>{t('workouts.emptyBody')}</Empty>
+      ) : tab === 'overview' ? (
+        <>
+          <ul className="flex flex-col gap-2">{mine.map(card)}</ul>
+          {shared.length > 0 && (
+            <>
+              <h2 className="label mt-6 mb-2">{t('workouts.shared')}</h2>
+              <ul className="flex flex-col gap-2">{shared.map(card)}</ul>
+            </>
+          )}
+        </>
+      ) : selected ? (
+        <Details w={selected} onShare={() => setShareFor(selected)} />
+      ) : (
+        <Empty title={t('workouts.pickOne')} />
       )}
-      <Group title={shared.length ? 'Yours' : undefined} list={mine} selected={selected} onSelect={select} />
-      <Group title="From friends" list={shared} selected={selected} onSelect={select} />
 
-      {selected && <Details ref={details} w={selected} />}
-      {selected && <FloatingAction to={`/train/${selected.id}`} label="Start workout" disabled={!exerciseCount(selected)} />}
+      {selected && <FloatingAction to={`/train/${selected.id}`} label={t('workout.start')} disabled={!exerciseCount(selected)} />}
+      {menuFor && <ActionSheet w={menuFor} onClose={() => setMenuFor(null)} onShare={() => (setShareFor(menuFor), setMenuFor(null))} />}
+      {shareFor && <ShareSheet workout={shareFor} onClose={() => setShareFor(null)} />}
     </Page>
   )
 }
 
-function Group({ title, list, selected, onSelect }: { title?: string; list: Workout[]; selected?: Workout; onSelect: (w: Workout) => void }) {
-  if (!list.length) return null
+/** Underline tabs, sticky under the top bar. */
+function Tabs({ tab, onChange }: { tab: Tab; onChange: (t: Tab) => void }) {
+  const { t } = useI18n()
   return (
-    <section className="mb-5">
-      {title && <h2 className="label mb-2">{title}</h2>}
-      <ul className="flex flex-col gap-3">
-        {list.map((w) => (
-          <li key={w.id}>
-            <WorkoutCard w={w} selected={w.id === selected?.id} onSelect={() => onSelect(w)} />
-          </li>
-        ))}
-      </ul>
+    <div role="tablist" className="sticky top-[calc(max(env(safe-area-inset-top),12px)+56px)] z-10 -mx-4 mb-3 flex gap-7 bg-ink/80 px-4 backdrop-blur-xl">
+      {(['overview', 'details'] as const).map((k) => (
+        <button
+          key={k}
+          role="tab"
+          aria-selected={tab === k}
+          onClick={() => onChange(k)}
+          className={cx('relative h-11 text-[17px] font-semibold transition-colors', tab === k ? 'text-chalk' : 'text-faint')}
+        >
+          {t(k === 'overview' ? 'workouts.overview' : 'workouts.details')}
+          <span
+            className={cx('absolute inset-x-0 bottom-0 h-[3px] rounded-full bg-[image:var(--brand)] transition-opacity duration-200', tab === k ? 'opacity-100' : 'opacity-0')}
+          />
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function Details({ w, onShare }: { w: Workout; onShare: () => void }) {
+  const { t, dayLabel } = useI18n()
+  const { cloud } = useAuth()
+  let n = 0
+  return (
+    <section className="page-in">
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <p className="label">{dayLabel(w.weekdays)}</p>
+          <h2 className="display mt-1 text-[30px] leading-none">{w.title || t('workout.untitled')}</h2>
+          <p className="meta mt-1.5 flex items-center gap-1.5">
+            {w.sharedWithMe && w.ownerName && <Avatar name={w.ownerName} url={w.ownerAvatar} size={16} />}
+            {workoutMeta(w, t)}
+            {w.sharedWithMe && w.ownerName ? ` · ${t('workout.from', { name: w.ownerName })}` : ''}
+          </p>
+        </div>
+        {!w.sharedWithMe && (
+          <div className="flex gap-1.5">
+            {cloud && (
+              <button className="btn btn-sm" onClick={onShare}>
+                {t('share')}
+              </button>
+            )}
+            <Link className="btn btn-sm" to={`/workout/${w.id}/edit`}>
+              {t('edit')}
+            </Link>
+          </div>
+        )}
+      </div>
+      {w.description && <p className="mt-3 text-dim">{w.description}</p>}
+      {w.items.length ? (
+        <ul className="glass mt-3 px-2 py-1">
+          {w.items.map((i) => (
+            <ItemLine key={i.id} item={i} n={i.kind === 'exercise' ? ++n : n} />
+          ))}
+        </ul>
+      ) : (
+        <p className="glass mt-3 px-4 py-6 text-center text-dim">{t('workouts.noExercises')}</p>
+      )}
     </section>
   )
 }
 
-function Details({ w, ref }: { w: Workout; ref: React.Ref<HTMLElement> }) {
+/** The card's ⋯ menu: Edit / Share / Duplicate / Delete, or Copy for a friend's workout. */
+function ActionSheet({ w, onClose, onShare }: { w: Workout; onClose: () => void; onShare: () => void }) {
+  const { t } = useI18n()
+  const { cloud } = useAuth()
   const nav = useNavigate()
   const qc = useQueryClient()
-  const { cloud } = useAuth()
-  const [share, setShare] = useState(false)
+  const refresh = () => qc.invalidateQueries({ queryKey: ['workouts'] })
   const copy = useMutation({
-    mutationFn: () => copyWorkout(w, w.title + ' (my copy)'),
+    mutationFn: () => copyWorkout(w, t(w.sharedWithMe ? 'workouts.myCopyTitle' : 'workouts.copyTitle', { title: w.title })),
     onSuccess: (c) => {
-      qc.invalidateQueries({ queryKey: ['workouts'] })
-      nav('/workout/' + c.id + '/edit')
+      refresh()
+      onClose()
+      nav(`/workout/${c.id}/edit`)
     },
   })
-  useEffect(() => setShare(false), [w.id])
-  let n = 0
+  const remove = useMutation({
+    mutationFn: () => deleteWorkout(w.id),
+    onSuccess: () => {
+      qc.setQueryData<Workout[]>(['workouts'], (l) => l?.filter((x) => x.id !== w.id))
+      refresh()
+      onClose()
+    },
+  })
+  const item = 'flex h-[52px] w-full items-center px-1 text-left text-[17px] active:opacity-70'
   return (
-    <section ref={ref} className="glass mt-2 scroll-mt-20 px-3 pt-4 pb-3">
-      <div className="flex items-start gap-2 px-1">
-        <div className="min-w-0 flex-1">
-          <p className="label">Details</p>
-          <h2 className="display mt-1 truncate text-[26px]">{w.title || 'Untitled workout'}</h2>
-        </div>
+    <Sheet open onClose={onClose} title={w.title || t('workout.untitled')}>
+      <div className="flex flex-col">
         {w.sharedWithMe ? (
-          <button className="btn btn-sm" onClick={() => copy.mutate()} disabled={copy.isPending}>
-            Copy
+          <button className={item} onClick={() => copy.mutate()} disabled={copy.isPending}>
+            {t('copy')}
           </button>
         ) : (
           <>
+            <Link className={item} to={`/workout/${w.id}/edit`} onClick={onClose}>
+              {t('edit')}
+            </Link>
             {cloud && (
-              <button className="btn btn-sm" onClick={() => setShare(true)}>
-                Share
+              <button className={item} onClick={onShare}>
+                {t('share')}
               </button>
             )}
-            <Link className="btn btn-sm" to={`/workout/${w.id}/edit`}>
-              Edit
-            </Link>
+            <button className={item} onClick={() => copy.mutate()} disabled={copy.isPending}>
+              {t('workouts.duplicate')}
+            </button>
+            <button className={cx(item, 'text-warn')} onClick={() => confirm(t('workouts.confirmDelete', { title: w.title })) && remove.mutate()} disabled={remove.isPending}>
+              {t('workouts.delete')}
+            </button>
           </>
         )}
       </div>
-      {w.description && <p className="mt-2 px-1 text-dim">{w.description}</p>}
-      <ErrorNote error={copy.error} />
-      <ul className="mt-2">
-        {w.items.map((i) => (
-          <ItemLine key={i.id} item={i} n={i.kind === 'exercise' ? ++n : n} />
-        ))}
-      </ul>
-      {!w.items.length && <p className="px-1 py-4 text-dim">No exercises yet. Tap Edit to add some.</p>}
-      {share && <ShareSheet workout={w} onClose={() => setShare(false)} />}
-    </section>
+      <ErrorNote error={copy.error ?? remove.error} />
+    </Sheet>
   )
 }

@@ -8,6 +8,7 @@ import { RestTimer, unlockAudio } from '../components/RestTimer'
 import { Sheet } from '../components/Sheet'
 import { db } from '../lib/db'
 import { useExercises, useUnit } from '../lib/hooks'
+import { useI18n } from '../lib/i18n'
 import { deleteLog, getWorkout, recentLogs, saveLog, saveSession } from '../lib/repo'
 import { startTimer, type TimerState } from '../lib/timer'
 import type { SetLog, Workout, WorkoutItem, WorkoutSession } from '../lib/types'
@@ -56,11 +57,12 @@ export default function WorkoutPlayer() {
   }, [index, session])
 
   const steps = w?.items.filter((i) => i.kind !== 'divider') ?? []
+  const { t } = useI18n()
   if (workout.isLoading || (w && !session)) return <Page title="" back compact>{null}</Page>
   if (!w || !session || !steps.length)
     return (
-      <Page title="Workout" back compact>
-        <Empty title={w ? 'This workout has no exercises yet' : 'Workout not found'} />
+      <Page title={t('workouts.title')} back compact>
+        <Empty title={w ? t('player.noExercises') : t('player.notFound')} />
       </Page>
     )
   return <Player steps={steps} session={session} index={index} setIndex={setIndex} />
@@ -69,6 +71,7 @@ export default function WorkoutPlayer() {
 function Player({ steps, session, index, setIndex }: { steps: WorkoutItem[]; session: WorkoutSession; index: number; setIndex: (n: number) => void }) {
   const nav = useNavigate()
   const qc = useQueryClient()
+  const { t } = useI18n()
   const [overview, setOverview] = useState(false)
   const [timer, setTimerState] = useState<TimerState | null>(() => JSON.parse(localStorage.getItem(TIMER_KEY) ?? 'null'))
   const setTimer = useCallback((t: TimerState | null) => {
@@ -83,7 +86,7 @@ function Player({ steps, session, index, setIndex }: { steps: WorkoutItem[]; ses
   const elapsed = useElapsed(session.startedAt)
 
   const finish = async () => {
-    if (logs.length < totalSets && !confirm('Some sets are not logged. Finish anyway?')) return
+    if (logs.length < totalSets && !confirm(t('player.unlogged'))) return
     const done = { ...session, finishedAt: new Date().toISOString() }
     await saveSession(done)
     await db.active.delete('active')
@@ -96,20 +99,20 @@ function Player({ steps, session, index, setIndex }: { steps: WorkoutItem[]; ses
     <div className="mx-auto max-w-xl px-4 pb-48">
       <header className="pt-safe sticky top-0 z-20 -mx-4 bg-ink/80 px-4 pb-2 backdrop-blur-xl">
         <div className="flex h-14 items-center gap-2">
-          <Link to="/" className="btn btn-ghost btn-sm -ml-3">‹ Exit</Link>
+          <Link to="/" className="btn btn-ghost btn-sm -ml-3">{t('player.exit')}</Link>
           <button className="min-w-0 flex-1 text-left" onClick={() => setOverview(true)}>
             <span className="block truncate font-semibold">{session.title}</span>
             <span className="block font-mono text-xs text-dim">
-              {elapsed} · {logs.length}/{totalSets} sets · {index + 1}/{steps.length}
+              {t('player.progress', { time: elapsed, done: logs.length, total: totalSets, step: index + 1, steps: steps.length })}
             </span>
           </button>
-          <button className="btn btn-primary btn-sm" onClick={finish}>Finish</button>
+          <button className="btn btn-primary btn-sm" onClick={finish}>{t('player.finish')}</button>
         </div>
         <div className="mt-2 flex gap-0.5">
           {steps.map((s, i) => (
             <button
               key={s.id}
-              aria-label={`Go to step ${i + 1}`}
+              aria-label={t('player.goTo', { n: i + 1 })}
               onClick={() => setIndex(i)}
               className={cx('h-1 flex-1 rounded-full', i === index ? 'bg-[image:var(--brand)]' : (s.kind === 'exercise' ? doneBy(s) >= s.sets : doneBy(s) > 0) ? 'bg-blue' : 'bg-white/10')}
             />
@@ -125,11 +128,11 @@ function Player({ steps, session, index, setIndex }: { steps: WorkoutItem[]; ses
 
       <div className="pb-safe fixed inset-x-0 bottom-0 z-30 bg-gradient-to-t from-ink via-ink/90 to-transparent">
         <div className="mx-auto flex max-w-xl gap-2 px-4 pt-6 pb-2">
-          <button className="btn flex-1" disabled={index === 0} onClick={() => setIndex(index - 1)}>Previous</button>
+          <button className="btn flex-1" disabled={index === 0} onClick={() => setIndex(index - 1)}>{t('player.previous')}</button>
           {index < steps.length - 1 ? (
-            <button className="btn flex-1" onClick={() => setIndex(index + 1)}>Next</button>
+            <button className="btn flex-1" onClick={() => setIndex(index + 1)}>{t('player.next')}</button>
           ) : (
-            <button className="btn btn-primary flex-1" onClick={finish}>Finish workout</button>
+            <button className="btn btn-primary flex-1" onClick={finish}>{t('player.finishWorkout')}</button>
           )}
         </div>
       </div>
@@ -148,7 +151,8 @@ function Player({ steps, session, index, setIndex }: { steps: WorkoutItem[]; ses
 
 function OverviewRow({ item, n, current, done, onClick }: { item: WorkoutItem; n: number; current: boolean; done: number; onClick: () => void }) {
   const { byId } = useExercises()
-  const name = item.kind === 'warmup' ? `Warmup: ${item.label}` : byId.get(item.exerciseRef)?.name ?? 'Exercise'
+  const { t } = useI18n()
+  const name = item.kind === 'warmup' ? t('player.warmupName', { label: item.label ?? '' }) : (byId.get(item.exerciseRef)?.name ?? t('player.exercise'))
   return (
     <li>
       <button className="flex w-full items-center gap-3 py-2.5 text-left" onClick={onClick}>
@@ -162,9 +166,10 @@ function OverviewRow({ item, n, current, done, onClick }: { item: WorkoutItem; n
 
 function WarmupStep({ item, session, logs, onNext }: { item: WorkoutItem; session: WorkoutSession; logs: SetLog[]; onNext: () => void }) {
   const done = logs.some((l) => l.itemId === item.id)
+  const { t } = useI18n()
   return (
     <section className="py-10 text-center">
-      <p className="label">Warmup</p>
+      <p className="label">{t('player.warmup')}</p>
       <p className="display mt-2 text-[30px]">{item.label}</p>
       <button
         className={cx('btn mt-8 w-full', !done && 'btn-primary')}
@@ -173,7 +178,7 @@ function WarmupStep({ item, session, logs, onNext }: { item: WorkoutItem; sessio
           onNext()
         }}
       >
-        {done ? 'Done · next' : 'Mark done'}
+        {done ? t('player.doneNext') : t('player.markDone')}
       </button>
     </section>
   )
@@ -182,6 +187,7 @@ function WarmupStep({ item, session, logs, onNext }: { item: WorkoutItem; sessio
 function ExerciseStep({ item, session, logs, onRest }: { item: WorkoutItem; session: WorkoutSession; logs: SetLog[]; onRest: (sec: number) => void }) {
   const { byId } = useExercises()
   const ex = byId.get(item.exerciseRef)
+  const { t } = useI18n()
   const [unit] = useUnit()
   const [extra, setExtra] = useState(0)
   const history = useQuery({
@@ -202,18 +208,18 @@ function ExerciseStep({ item, session, logs, onRest }: { item: WorkoutItem; sess
       {ex && <ExerciseMedia exercise={ex} className="mt-2 aspect-[4/3] w-full rounded-[16px]" />}
       <div className="mt-3 flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          <h1 className="display text-[28px] leading-none">{ex?.name ?? 'Exercise'}</h1>
-          <p className="mt-1.5 font-mono text-[15px] text-dim">{prescription(item)}</p>
+          <h1 className="display text-[28px] leading-none">{ex?.name ?? t('player.exercise')}</h1>
+          <p className="mt-1.5 font-mono text-[15px] text-dim">{prescription(item, t)}</p>
         </div>
-        {ex && <Link className="btn btn-ghost btn-sm -mr-3" to={'/exercise/' + encodeURIComponent(ex.id)}>How to</Link>}
+        {ex && <Link className="btn btn-ghost btn-sm -mr-3" to={'/exercise/' + encodeURIComponent(ex.id)}>{t('player.howTo')}</Link>}
       </div>
       {item.notes && <p className="glass mt-3 px-4 py-3 text-[15px]">{item.notes}</p>}
 
       <div className="mt-4 grid grid-cols-[28px_1fr_1fr_1fr_48px] items-center gap-2">
-        <span className="label">Set</span>
-        <span className="label">Last</span>
+        <span className="label">{t('player.set')}</span>
+        <span className="label">{t('player.last')}</span>
         <span className="label">{unit}</span>
-        <span className="label">Reps</span>
+        <span className="label">{t('player.reps')}</span>
         <span />
         {Array.from({ length: count }, (_, i) => i + 1).map((n) => (
           <SetRow
@@ -232,7 +238,7 @@ function ExerciseStep({ item, session, logs, onRest }: { item: WorkoutItem; sess
           />
         ))}
       </div>
-      <button className="btn btn-ghost btn-sm mt-2 w-full" onClick={() => setExtra(extra + 1)}>+ Add set</button>
+      <button className="btn btn-ghost btn-sm mt-2 w-full" onClick={() => setExtra(extra + 1)}>{t('player.addSet')}</button>
     </section>
   )
 }
@@ -247,6 +253,7 @@ function SetRow(props: {
   onUndo: (id: string) => void
 }) {
   const { log, prev } = props
+  const { t } = useI18n()
   const [weight, setWeight] = useState(log?.weight?.toString() ?? props.defaultWeight?.toString() ?? '')
   const [reps, setReps] = useState(log?.reps?.toString() ?? props.defaultReps?.toString() ?? '')
   useEffect(() => {
@@ -264,7 +271,7 @@ function SetRow(props: {
         value={weight}
         disabled={done}
         placeholder="0"
-        aria-label={`Set ${props.n} weight`}
+        aria-label={t('player.weightOf', { n: props.n })}
         onChange={(e) => setWeight(e.target.value.replace(',', '.'))}
       />
       <input
@@ -273,11 +280,11 @@ function SetRow(props: {
         value={reps}
         disabled={done}
         placeholder="0"
-        aria-label={`Set ${props.n} reps`}
+        aria-label={t('player.repsOf', { n: props.n })}
         onChange={(e) => setReps(e.target.value)}
       />
       <button
-        aria-label={done ? `Undo set ${props.n}` : `Log set ${props.n}`}
+        aria-label={done ? t('player.undoSet', { n: props.n }) : t('player.logSet', { n: props.n })}
         aria-pressed={done}
         className={cx('h-11 rounded-[12px] font-bold', done ? 'bg-blue text-white' : 'bg-white/8 text-faint')}
         onClick={() => (done ? props.onUndo(log.id) : props.onDone(Number(weight) || 0, parseInt(reps, 10) || 0))}

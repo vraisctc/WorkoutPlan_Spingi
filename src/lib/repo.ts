@@ -3,7 +3,7 @@
 import { db } from './db'
 import { supabase } from './supabase'
 import { enqueue, flushOutbox, logRow, sessionRow, type SyncClient } from './sync'
-import type { CustomExercise, Friend, Profile, SetLog, Workout, WorkoutSession } from './types'
+import type { CustomExercise, Person, Profile, SetLog, Workout, WorkoutSession } from './types'
 import { uid } from './util'
 
 export const LOCAL_USER = 'local'
@@ -24,7 +24,7 @@ function must<T>(r: { data: T | null; error: { message: string } | null }): T {
 // ───────── Workouts ─────────
 
 /** Embed the owner through the owner_id FK; a bare `profiles(...)` is ambiguous (shares also link them). */
-const WORKOUT_SELECT = '*, owner:profiles!owner_id(display_name)'
+const WORKOUT_SELECT = '*, owner:profiles!owner_id(display_name, avatar_url)'
 
 type WorkoutRow = {
   id: string
@@ -35,7 +35,7 @@ type WorkoutRow = {
   items: Workout['items'] | null
   source_workout_id: string | null
   updated_at: string
-  owner?: { display_name: string } | null
+  owner?: { display_name: string; avatar_url?: string | null } | null
 }
 
 const fromRow = (r: WorkoutRow, me: string): Workout => ({
@@ -49,6 +49,7 @@ const fromRow = (r: WorkoutRow, me: string): Workout => ({
   updatedAt: r.updated_at,
   sharedWithMe: r.owner_id !== me,
   ownerName: r.owner?.display_name,
+  ownerAvatar: r.owner?.avatar_url ?? null,
 })
 
 const byRecent = (a: Workout, b: Workout) => b.updatedAt.localeCompare(a.updatedAt)
@@ -274,23 +275,72 @@ export async function pullHistory() {
     )
 }
 
-// ───────── Profile, friends & sharing (cloud only) ─────────
+// ───────── Profile, follows & sharing ─────────
 
 function cloud() {
   if (!supabase) throw new Error('Connect a Supabase project to use accounts and sharing.')
   return supabase
 }
 
+type ProfileRow = { id: string; display_name: string; avatar_url: string | null }
+const toPerson = (r: ProfileRow): Omit<Person, 'iFollow' | 'followsMe'> => ({ id: r.id, displayName: r.display_name || '', avatarUrl: r.avatar_url })
+
+const LOCAL_NAME = 'local-name'
+const LOCAL_AVATAR = 'local-avatar'
+
+/** Your profile. In on-device mode it lives in this browser (name + photo as a data URL). */
 export async function getProfile(): Promise<Profile | null> {
-  if (!supabase) return null
+  if (!supabase) return { id: LOCAL_USER, displayName: localStorage.getItem(LOCAL_NAME) ?? '', avatarUrl: localStorage.getItem(LOCAL_AVATAR) }
   const me = await currentUserId()
-  const r = must(await supabase.from('profiles').select('id, display_name').eq('id', me).single()) as { id: string; display_name: string }
-  return { id: r.id, displayName: r.display_name }
+  const r = must(await supabase.from('profiles').select('id, display_name, avatar_url').eq('id', me).single()) as ProfileRow
+  return { id: r.id, displayName: r.display_name, avatarUrl: r.avatar_url }
 }
 
-export async function updateProfile(p: Pick<Profile, 'displayName'>) {
+export async function updateProfile(p: Partial<Pick<Profile, 'displayName' | 'avatarUrl'>>) {
+  if (!supabase) {
+    if (p.displayName != null) localStorage.setItem(LOCAL_NAME, p.displayName)
+    if (p.avatarUrl !== undefined) p.avatarUrl ? localStorage.setItem(LOCAL_AVATAR, p.avatarUrl) : localStorage.removeItem(LOCAL_AVATAR)
+    return
+  }
   const me = await currentUserId()
-  must(await cloud().from('profiles').update({ display_name: p.displayName }).eq('id', me))
+  const row: Record<string, string | null> = {}
+  if (p.displayName != null) row.display_name = p.displayName
+  if (p.avatarUrl !== undefined) row.avatar_url = p.avatarUrl
+  must(await supabase.from('profiles').update(row).eq('id', me))
+}
+
+/** Centre-crop to a square and shrink to 256px WebP (~15 KB) before it leaves the phone. */
+export async function squareImage(file: File, size = 256): Promise<Blob> {
+  const bmp = await createImageBitmap(file)
+  const side = Math.min(bmp.width, bmp.height)
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = size
+  canvas.getContext('2d')!.drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, size, size)
+  bmp.close()
+  const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/webp', 0.85))
+  if (!blob) throw new Error('Could not process the photo')
+  return blob
+}
+
+export async function uploadAvatar(file: File): Promise<string> {
+  const blob = await squareImage(file)
+  let url: string
+  if (!supabase) {
+    url = await new Promise<string>((res, rej) => {
+      const r = new FileReader()
+      r.onload = () => res(r.result as string)
+      r.onerror = () => rej(r.error)
+      r.readAsDataURL(blob)
+    })
+  } else {
+    const me = await currentUserId()
+    // A new file name each time: no stale photo from caches, and the old URL stops being referenced.
+    const path = `${me}/${Date.now().toString(36)}-${uid().slice(0, 8)}.webp`
+    must(await supabase.storage.from('avatars').upload(path, blob, { contentType: 'image/webp', upsert: false }))
+    url = supabase.storage.from('avatars').getPublicUrl(path).data.publicUrl
+  }
+  await updateProfile({ avatarUrl: url })
+  return url
 }
 
 export async function createInvite(): Promise<string> {
@@ -298,22 +348,58 @@ export async function createInvite(): Promise<string> {
   return r.code
 }
 
-export async function acceptInvite(code: string) {
-  must(await cloud().rpc('accept_invite', { invite_code: code }))
+/** Opening someone's follow link: you now follow them (one-way). Returns who that is. */
+export async function acceptInvite(code: string): Promise<Person | null> {
+  const id = must(await cloud().rpc('accept_invite', { invite_code: code })) as string | null
+  if (!id) return null
+  const r = (await cloud().from('profiles').select('id, display_name, avatar_url').eq('id', id).maybeSingle()).data as ProfileRow | null
+  return r ? { ...toPerson(r), iFollow: true, followsMe: false } : null
 }
 
-export async function listFriends(): Promise<Friend[]> {
+type FollowRow = { follower_id: string; followee_id: string; follower: ProfileRow | null; followee: ProfileRow | null }
+
+/** Everyone you follow and everyone following you, from one query (RLS returns only your rows). */
+export async function listPeople(): Promise<{ following: Person[]; followers: Person[] }> {
   const me = await currentUserId()
-  const rows = must(await cloud().from('friendships').select('friend:profiles!friend_id(id, display_name)').eq('user_id', me)) as unknown as {
-    friend: { id: string; display_name: string } | null
-  }[]
-  return rows
-    .flatMap((r) => (r.friend ? [{ id: r.friend.id, displayName: r.friend.display_name || 'Unnamed' }] : []))
-    .sort((a, b) => a.displayName.localeCompare(b.displayName))
+  const rows = must(
+    await cloud()
+      .from('follows')
+      .select('follower_id, followee_id, follower:profiles!follower_id(id, display_name, avatar_url), followee:profiles!followee_id(id, display_name, avatar_url)'),
+  ) as unknown as FollowRow[]
+  const iFollow = new Set(rows.filter((r) => r.follower_id === me).map((r) => r.followee_id))
+  const followsMe = new Set(rows.filter((r) => r.followee_id === me).map((r) => r.follower_id))
+  const person = (p: ProfileRow | null): Person[] => (p ? [{ ...toPerson(p), iFollow: iFollow.has(p.id), followsMe: followsMe.has(p.id) }] : [])
+  const byName = (a: Person, b: Person) => a.displayName.localeCompare(b.displayName)
+  return {
+    following: rows.filter((r) => r.follower_id === me).flatMap((r) => person(r.followee)).sort(byName),
+    followers: rows.filter((r) => r.followee_id === me).flatMap((r) => person(r.follower)).sort(byName),
+  }
 }
 
-export async function removeFriend(id: string) {
-  must(await cloud().rpc('remove_friend', { friend: id }))
+export async function followBack(id: string) {
+  must(await cloud().rpc('follow_back', { uid: id }))
+}
+
+export async function unfollow(id: string) {
+  must(await cloud().rpc('unfollow', { uid: id }))
+}
+
+export async function removeFollower(id: string) {
+  must(await cloud().rpc('remove_follower', { uid: id }))
+}
+
+/** Profile numbers. Workouts done counts finished sessions (this device's copy when offline/on-device). */
+export async function getStats(): Promise<{ following: number; followers: number; workoutsDone: number }> {
+  const local = await db.sessions.filter((s) => !!s.finishedAt).count()
+  if (!supabase || !navigator.onLine) return { following: 0, followers: 0, workoutsDone: local }
+  const me = await currentUserId()
+  const head = { count: 'exact' as const, head: true }
+  const [a, b, c] = await Promise.all([
+    supabase.from('follows').select('*', head).eq('follower_id', me),
+    supabase.from('follows').select('*', head).eq('followee_id', me),
+    supabase.from('workout_sessions').select('*', head).eq('user_id', me).not('finished_at', 'is', null),
+  ])
+  return { following: a.count ?? 0, followers: b.count ?? 0, workoutsDone: Math.max(c.count ?? 0, local) }
 }
 
 export async function listShares(): Promise<{ workoutId: string; userId: string }[]> {

@@ -52,7 +52,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [session])
 
-  const profile = useQuery({ queryKey: ['profile', session?.user.id], queryFn: getProfile, enabled: !!session })
+  const profile = useQuery({ queryKey: ['profile', session?.user.id], queryFn: getProfile, enabled: !!session || !supabase })
 
   const value: AuthState = { cloud: !!supabase, ready, session, profile: profile.data ?? null }
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>

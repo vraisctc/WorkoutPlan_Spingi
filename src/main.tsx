@@ -8,6 +8,7 @@ import { registerSW } from 'virtual:pwa-register'
 import App from './App'
 import './index.css'
 import { AuthProvider } from './lib/auth'
+import { I18nProvider } from './lib/i18n'
 import { loadLibrary } from './lib/exercises'
 import { cachedCustomExercises, cachedWorkouts } from './lib/repo'
 
@@ -39,9 +40,11 @@ void seed().then(() =>
     <StrictMode>
       <QueryClientProvider client={qc}>
         <BrowserRouter>
-          <AuthProvider>
-            <App />
-          </AuthProvider>
+          <I18nProvider>
+            <AuthProvider>
+              <App />
+            </AuthProvider>
+          </I18nProvider>
         </BrowserRouter>
       </QueryClientProvider>
     </StrictMode>,

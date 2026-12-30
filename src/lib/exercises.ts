@@ -9,7 +9,7 @@ export interface Library {
 }
 
 let libCache: Promise<Library> | null = null
-let detailCache: Promise<Record<string, ExerciseDetails>> | null = null
+const detailCache: Partial<Record<'en' | 'it', Promise<Record<string, ExerciseDetails>>>> = {}
 
 const getJson = <T,>(url: string, what: string) =>
   fetch(url).then((r) => {
@@ -26,13 +26,21 @@ export function loadLibrary(): Promise<Library> {
   return libCache
 }
 
-/** Instructions and extra facts, only needed on detail pages. */
-export function loadDetails(): Promise<Record<string, ExerciseDetails>> {
-  detailCache ??= getJson<Record<string, ExerciseDetails>>('/data/details.json', 'exercise details').catch((e) => {
-    detailCache = null
+/**
+ * Instructions and extra facts, only needed on detail pages. Italian overlays the machine-translated
+ * steps on the English file; anything missing (or the whole file, if absent) stays English.
+ */
+export function loadDetails(lang: 'en' | 'it' = 'en'): Promise<Record<string, ExerciseDetails>> {
+  type D = Record<string, ExerciseDetails>
+  detailCache[lang] ??= (
+    lang === 'en'
+      ? getJson<D>('/data/details.json', 'exercise details')
+      : Promise.all([loadDetails('en'), getJson<D>('/data/details.it.json', 'Italian steps').catch(() => ({}) as D)]).then(([base, it]) => ({ ...base, ...it }))
+  ).catch((e) => {
+    delete detailCache[lang]
     throw e
   })
-  return detailCache
+  return detailCache[lang]!
 }
 
 export const CUSTOM_PREFIX = 'custom:'
@@ -60,6 +68,8 @@ export interface Filters {
   q: string
   muscle?: string
   equipment?: string
+  /** Translated labels for muscles/equipment, so "petto" finds chest exercises. */
+  term?: (value: string) => string
 }
 
 /** Token match over name, aliases, muscles and equipment; name hits rank first, then animated ones. */
@@ -72,7 +82,8 @@ export function searchExercises(list: Exercise[], f: Filters): Exercise[] {
     let score = 0
     if (tokens.length) {
       const name = norm(e.name)
-      const rest = norm([...e.aliases, ...e.primary, ...e.equipment].join(' '))
+      const tags = [...e.primary, ...e.equipment]
+      const rest = norm([...e.aliases, ...tags, ...(f.term ? tags.map(f.term) : [])].join(' '))
       let ok = true
       for (const t of tokens) {
         if (name.includes(t)) score += name.startsWith(t) ? 3 : 2

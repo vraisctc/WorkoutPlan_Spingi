@@ -1,7 +1,8 @@
 import { PGlite } from '@electric-sql/pglite'
 // Runs the migrations in an in-memory Postgres (PGlite) with stubbed Supabase auth/storage
-// schemas: 001 -> 002 -> v1 seed data -> 003 -> 002 again. Then checks the data migration and
-// the row-level security rules as friends, a stranger and a signed-out visitor.
+// schemas: 001 -> 002 -> v1 seed -> 003 -> 002 -> v2 checks + friendships seed -> 004 -> 002.
+// Checks each data migration and the row-level security rules as followers, people they
+// follow, strangers and a signed-out visitor.
 // Usage: npm run test:rls
 import { readFileSync } from 'node:fs'
 
@@ -9,7 +10,8 @@ const sql = (f) => readFileSync(new URL(`../migrations/${f}`, import.meta.url), 
 const db = new PGlite()
 let fails = 0
 const check = (name, ok) => { console.log((ok ? 'PASS ' : 'FAIL ') + name); if (!ok) fails++ }
-const throws = async (fn) => { try { await fn(); return false } catch { return true } }
+// DEBUG=1 prints why each expected failure failed.
+const throws = async (fn) => { try { await fn(); return false } catch (e) { if (process.env.DEBUG) console.log('     -> ' + e.message); return true } }
 const as = async (uid, q) => {
   await db.exec(`reset role; select set_config('request.jwt.claim.sub', '${uid}', false); set role authenticated;`)
   return db.query(q)
@@ -33,16 +35,20 @@ await db.exec(`
   create table storage.buckets (id text primary key, name text, public bool, file_size_limit bigint, allowed_mime_types text[]);
   create table storage.objects (id uuid default gen_random_uuid(), bucket_id text, name text);
   create function storage.foldername(name text) returns text[] language sql as $$ select string_to_array(name, '/') $$;
+  alter table storage.objects enable row level security;
+  grant select, insert, update, delete on storage.objects to authenticated, anon;
 `)
 await db.exec(sql('001_init.sql'))
 // Like a new Supabase project: no automatic table grants; anon can reach the schema but no tables.
 await db.exec(`grant usage on schema auth, storage, public to authenticated, anon; grant execute on all functions in schema auth to authenticated, anon; revoke all on all tables in schema public from authenticated, anon;`)
 await db.exec(sql('002_grants.sql'))
 
-// Users: Alice (v1 coach), Bob (her v1 client), Carol (stranger), Dave (joins later by invite).
+// Users: Alice (v1 coach), Bob (her v1 client), Carol (stranger, follows Alice in v3), Dave (joins
+// later by invite), Erin (stranger throughout).
 const ALICE = '11111111-1111-1111-1111-111111111111', BOB = '22222222-2222-2222-2222-222222222222'
 const CAROL = '33333333-3333-3333-3333-333333333333', DAVE = '44444444-4444-4444-4444-444444444444'
-await db.exec(`insert into auth.users values ('${ALICE}','alice@x.io'),('${BOB}','bob@x.io'),('${CAROL}','carol@x.io'),('${DAVE}','dave@x.io')`)
+const ERIN = '88888888-8888-8888-8888-888888888888'
+await db.exec(`insert into auth.users values ('${ALICE}','alice@x.io'),('${BOB}','bob@x.io'),('${CAROL}','carol@x.io'),('${DAVE}','dave@x.io'),('${ERIN}','erin@x.io')`)
 
 // ───────── Seed v1 data through the v1 rules ─────────
 const item = (id, ref) => ({ id, kind: 'exercise', exerciseRef: ref, label: '', sets: 3, reps: '8', rpe: null, targetWeight: null, restSec: 90, notes: '' })
@@ -66,7 +72,7 @@ await as(BOB, `insert into workout_sessions (id, program_id, day_id, day_name, s
 await as(BOB, `insert into set_logs (id, session_id, item_id, exercise_ref, set_no, reps, weight, done_at) values (gen_random_uuid(),'${S2}','i3','row',1,10,50,now())`)
 check('v1 seed: client reads assigned program', (await rows(BOB, `select id from programs`)).length === 1)
 
-// ───────── Migrate ─────────
+// ───────── Migrate to v2 (003) ─────────
 await db.exec('reset role')
 await db.exec(sql('003_workouts_friends.sql'))
 check('002 re-runs after 003', !(await throws(() => db.exec(sql('002_grants.sql')))))
@@ -74,7 +80,7 @@ check('002 re-runs twice after 003', !(await throws(() => db.exec(sql('002_grant
 check('003 refuses to run twice', await throws(() => db.exec(sql('003_workouts_friends.sql'))))
 await db.exec('rollback').catch(() => {})
 
-// ───────── Schema shape ─────────
+// ───────── v2 schema shape ─────────
 const cols = async (t) => (await asAdmin(`select column_name from information_schema.columns where table_schema='public' and table_name='${t}' order by ordinal_position`)).rows.map((r) => r.column_name)
 const fnExists = async (name) => (await asAdmin(`select count(*)::int n from pg_proc where proname='${name}' and pronamespace='public'::regnamespace`)).rows[0].n > 0
 check('programs/program_assignments renamed', (await asAdmin(`select to_regclass('public.programs') a, to_regclass('public.program_assignments') b, to_regclass('public.workouts') c, to_regclass('public.workout_shares') d`)).rows.every((r) => r.a === null && r.b === null && r.c && r.d))
@@ -89,7 +95,7 @@ check('indexes renamed', (await asAdmin(`select count(*)::int n from pg_indexes 
 check('old functions dropped', !(await fnExists('my_coach_id')) && !(await fnExists('remove_client')) && !(await fnExists('get_shared_program')) && !(await fnExists('is_assigned')) && !(await fnExists('owns_program')))
 check('new functions exist', (await fnExists('is_friend')) && (await fnExists('remove_friend')) && (await fnExists('get_shared_workout')) && (await fnExists('owns_workout')) && (await fnExists('is_shared_with_me')))
 
-// ───────── Data migration ─────────
+// ───────── v2 data migration ─────────
 const ppl = (await asAdmin(`select id, title, description, weekdays, items, share_token from workouts where title like 'PPL%' order by title`)).rows
 const byTitle = Object.fromEntries(ppl.map((r) => [r.title, r]))
 check('3-day program became 3 workouts', ppl.length === 3 && same(Object.keys(byTitle).sort(), ['PPL · Legs', 'PPL · Pull', 'PPL · Push']))
@@ -108,7 +114,7 @@ check('shared user reads all 3 split workouts', (await rows(BOB, `select id from
 check('shared user does not read unshared workouts', (await rows(BOB, `select id from workouts where id in ('${SOLO}','${EMPTY}')`)).length === 0)
 check('coach/client link became mutual friendship', (await asAdmin(`select count(*)::int n from friendships where (user_id='${ALICE}' and friend_id='${BOB}') or (user_id='${BOB}' and friend_id='${ALICE}')`)).rows[0].n === 2)
 
-// ───────── Friends ─────────
+// ───────── v2: Friends ─────────
 check('friend sees friend profile (both ways)', (await rows(BOB, `select display_name from profiles where id='${ALICE}'`))[0]?.display_name === 'Alice' && (await rows(ALICE, `select id from profiles where id='${BOB}'`)).length === 1)
 check('friend lists own friendships', (await rows(BOB, `select friend_id from friendships where user_id='${BOB}'`)).length === 1)
 check('friends read owner name via embed-able join', (await rows(BOB, `select o.display_name from workouts w join profiles o on o.id = w.owner_id`)).every((r) => r.display_name === 'Alice'))
@@ -128,7 +134,7 @@ check('invite makes friends both ways', (await asAdmin(`select count(*)::int n f
 check('pre-migration invite still works', !(await throws(() => as(CAROL, `select accept_invite('${oldCode}')`))) && (await rows(CAROL, `select id from profiles where id='${ALICE}'`)).length === 1)
 await as(ALICE, `select remove_friend('${CAROL}')`) // Carol is a stranger again from here on
 
-// ───────── Sharing ─────────
+// ───────── v2: Sharing ─────────
 check('owner shares with a friend', (await rows(ALICE, `insert into workout_shares (workout_id, user_id) values ('${SOLO}','${DAVE}') returning workout_id`)).length === 1)
 check('friend reads the shared workout', (await rows(DAVE, `select title from workouts`)).map((r) => r.title).join() === 'Solo')
 check('cannot share with a stranger', await throws(() => as(ALICE, `insert into workout_shares (workout_id, user_id) values ('${SOLO}','${CAROL}')`)))
@@ -143,7 +149,7 @@ check('cannot create a workout owned by someone else', await throws(() => as(BOB
 check('owner unshares', (await rows(ALICE, `delete from workout_shares where workout_id='${SOLO}' and user_id='${DAVE}' returning workout_id`)).length === 1 && (await rows(DAVE, `select id from workouts`)).length === 0)
 check('friend reads custom exercises', (await rows(BOB, `select name from custom_exercises`)).length === 1)
 
-// ───────── Stranger ─────────
+// ───────── v2: Stranger ─────────
 check('stranger sees only own profile', (await rows(CAROL, `select id from profiles`)).map((r) => r.id).join() === CAROL)
 check('stranger sees no workouts', (await rows(CAROL, `select id from workouts`)).length === 0)
 check('stranger sees no shares or friendships', (await rows(CAROL, `select 1 from workout_shares`)).length === 0 && (await rows(CAROL, `select 1 from friendships`)).length === 0)
@@ -154,11 +160,11 @@ check('friend cannot read friend logs', (await rows(ALICE, `select id from set_l
 check('cannot log as someone else', await throws(() => as(BOB, `insert into set_logs (id, user_id, session_id, item_id, exercise_ref, set_no, reps, done_at) values (gen_random_uuid(),'${CAROL}','${S1}','i','x',1,1,now())`)))
 check('session upsert is idempotent', (await rows(BOB, `insert into workout_sessions (id, workout_id, day_id, started_at) values ('${S1}','${PPL}',null,now()) on conflict (id) do update set finished_at = now() returning id`)).length === 1)
 
-// ───────── Share link ─────────
+// ───────── v2: Share link ─────────
 check('share token works for any signed-in user', (await rows(CAROL, `select title from get_shared_workout('55555555-5555-5555-5555-555555555555')`))[0]?.title === 'PPL · Push')
 check('wrong share token returns nothing', (await rows(CAROL, `select title from get_shared_workout('77777777-7777-7777-7777-777777777777')`)).length === 0)
 
-// ───────── remove_friend ─────────
+// ───────── v2: remove_friend ─────────
 await as(BOB, `insert into workout_shares (workout_id, user_id) values ('${COPY}','${ALICE}')`)
 check('friend shares back', (await rows(ALICE, `select id from workouts where id='${COPY}'`)).length === 1)
 await as(ALICE, `select remove_friend('${BOB}')`)
@@ -169,7 +175,7 @@ check('remove_friend hides profile and custom exercises', (await rows(BOB, `sele
 check('own copy survives remove_friend', (await rows(BOB, `select id from workouts where id='${COPY}'`)).length === 1)
 check('other friendships untouched', (await asAdmin(`select count(*)::int n from friendships where '${DAVE}' in (user_id, friend_id)`)).rows[0].n === 2)
 
-// ───────── Signed out ─────────
+// ───────── v2: Signed out ─────────
 for (const t of ['profiles', 'workouts', 'workout_shares', 'friendships', 'invites', 'custom_exercises', 'workout_sessions', 'set_logs']) {
   check(`anon denied table ${t}`, await throws(() => asAnon(`select 1 from ${t}`)))
 }
@@ -178,5 +184,134 @@ check('anon denied remove_friend', await throws(() => asAnon(`select remove_frie
 check('anon denied get_shared_workout', await throws(() => asAnon(`select * from get_shared_workout('55555555-5555-5555-5555-555555555555')`)))
 check('anon denied helpers', await throws(() => asAnon(`select is_friend('${ALICE}')`)))
 
-check('storage policy: own folder only', (await asAdmin(`select count(*)::int n from pg_policies where tablename='objects'`)).rows[0].n === 2)
+
+// ───────── Seed v2 friendships and shares (what 004 must convert) ─────────
+// Before: Alice <-> Dave (invite). Bob accepts again: Alice <-> Bob. Carol and Erin: strangers.
+await as(BOB, `select accept_invite('${code}')`)
+await as(ALICE, `insert into workout_shares (workout_id, user_id) values ('${PPL}','${BOB}'), ('${SOLO}','${DAVE}')`)
+await as(BOB, `insert into workout_shares (workout_id, user_id) values ('${COPY}','${ALICE}')`)
+await as(BOB, `insert into custom_exercises (name) values ('Bob Curl')`)
+check('v2 seed: friendships before 004', (await asAdmin(`select count(*)::int n from friendships`)).rows[0].n === 4)
+
+// ───────── Migrate to v3 (004) ─────────
+// Table, column and function privileges of anon / authenticated / PUBLIC, plus policies: to prove 002 changes nothing.
+const privileges = async () => JSON.stringify((await asAdmin(`
+  select 't' k, grantee, table_schema || '.' || table_name obj, privilege_type p from information_schema.role_table_grants where grantee in ('anon','authenticated','PUBLIC')
+  union all select 'c', grantee, table_name || '.' || column_name, privilege_type from information_schema.column_privileges where grantee in ('anon','authenticated','PUBLIC') and table_schema = 'public'
+  union all select 'f', grantee, routine_name, privilege_type from information_schema.routine_privileges where grantee in ('anon','authenticated','PUBLIC') and routine_schema = 'public'
+  union all select 'p', '', schemaname || '.' || tablename || '.' || policyname, cmd from pg_policies
+  order by 1, 2, 3, 4`)).rows)
+await db.exec('reset role')
+await db.exec(sql('004_follows.sql'))
+const after004 = await privileges()
+check('002 re-runs after 004', !(await throws(() => db.exec(sql('002_grants.sql')))))
+check('002 after 004 changes no privileges or policies', (await privileges()) === after004)
+check('002 re-runs twice after 004 (no-op)', !(await throws(() => db.exec(sql('002_grants.sql')))) && (await privileges()) === after004)
+check('004 refuses to run twice', await throws(() => db.exec(sql('004_follows.sql'))))
+await db.exec('rollback').catch(() => {})
+check('003 still refuses after 004', await throws(() => db.exec(sql('003_workouts_friends.sql'))))
+await db.exec('rollback').catch(() => {})
+
+// ───────── v3 schema shape ─────────
+check('friendships dropped', (await asAdmin(`select to_regclass('public.friendships') t`)).rows[0].t === null)
+check('follows columns', same(await cols('follows'), ['follower_id', 'followee_id', 'created_at']))
+check('profiles gained avatar_url', same(await cols('profiles'), ['id', 'display_name', 'created_at', 'avatar_url']))
+check('follows_followee_id_idx exists', (await asAdmin(`select count(*)::int n from pg_indexes where schemaname='public' and indexname='follows_followee_id_idx'`)).rows[0].n === 1)
+check('friend functions dropped', !(await fnExists('is_friend')) && !(await fnExists('remove_friend')))
+check('follow functions exist', (await fnExists('i_follow')) && (await fnExists('follows_me')) && (await fnExists('follow_back')) && (await fnExists('unfollow')) && (await fnExists('remove_follower')) && (await fnExists('accept_invite')))
+check('avatars bucket is public', (await asAdmin(`select public from storage.buckets where id='avatars'`)).rows[0]?.public === true)
+check('cannot follow yourself (constraint)', await throws(() => asAdmin(`insert into follows values ('${ERIN}','${ERIN}')`)))
+
+// ───────── v3 data migration ─────────
+const pairs = async () => (await asAdmin(`select follower_id || '>' || followee_id p from follows order by 1`)).rows.map((r) => r.p)
+check('friendships became follows both ways', same(await pairs(), [`${ALICE}>${BOB}`, `${ALICE}>${DAVE}`, `${BOB}>${ALICE}`, `${DAVE}>${ALICE}`].sort()))
+check('shares survive 004', (await rows(BOB, `select id from workouts where id='${PPL}'`)).length === 1 && (await rows(DAVE, `select id from workouts where id='${SOLO}'`)).length === 1 && (await rows(ALICE, `select id from workouts where id='${COPY}'`)).length === 1)
+
+// ───────── v3: follows table ─────────
+check('user reads follows where they are either side', (await rows(BOB, `select 1 from follows`)).length === 2 && (await rows(ERIN, `select 1 from follows`)).length === 0)
+check('stranger cannot insert a follow directly', await throws(() => as(ERIN, `insert into follows (follower_id, followee_id) values ('${ERIN}','${ALICE}')`)))
+check('cannot delete a follow directly', await throws(() => as(BOB, `delete from follows where follower_id='${BOB}'`)))
+check('cannot update a follow directly', await throws(() => as(BOB, `update follows set followee_id='${DAVE}' where follower_id='${BOB}'`)))
+
+// ───────── v3: accept_invite ─────────
+check('accept_invite returns the inviter', (await rows(CAROL, `select accept_invite('${code}') as id`))[0]?.id === ALICE)
+check('accept_invite makes a one-way follow', (await asAdmin(`select count(*)::int n from follows where follower_id='${CAROL}' and followee_id='${ALICE}'`)).rows[0].n === 1 && (await asAdmin(`select count(*)::int n from follows where follower_id='${ALICE}' and followee_id='${CAROL}'`)).rows[0].n === 0)
+check('accept_invite is idempotent', !(await throws(() => as(CAROL, `select accept_invite('${code}')`))) && (await asAdmin(`select count(*)::int n from follows where follower_id='${CAROL}'`)).rows[0].n === 1)
+check('cannot accept own invite (v3)', await throws(() => as(ALICE, `select accept_invite('${code}')`)))
+check('cannot accept expired invite (v3)', await throws(() => as(ERIN, `select accept_invite('expired1')`)))
+
+// ───────── v3: follow_back ─────────
+check('stranger cannot follow by id', await throws(() => as(ERIN, `select follow_back('${ALICE}')`)) && (await asAdmin(`select count(*)::int n from follows where follower_id='${ERIN}'`)).rows[0].n === 0)
+check('cannot follow back someone who does not follow you', await throws(() => as(CAROL, `select follow_back('${BOB}')`)))
+
+// ───────── v3: profiles ─────────
+const ids = async (uid) => (await rows(uid, `select id from profiles order by id`)).map((r) => r.id)
+check('follower sees self and followee only', same(await ids(CAROL), [ALICE, CAROL]))
+check('followee sees follower', (await rows(ALICE, `select id from profiles where id='${CAROL}'`)).length === 1)
+check('user sees self, following and followers', same(await ids(ALICE), [ALICE, BOB, CAROL, DAVE]))
+check('no visibility through a shared followee', (await rows(BOB, `select id from profiles where id in ('${CAROL}','${DAVE}')`)).length === 0 && (await rows(CAROL, `select id from profiles where id in ('${BOB}','${DAVE}')`)).length === 0)
+check('stranger sees only own profile (v3)', same(await ids(ERIN), [ERIN]))
+check('can set own avatar_url', (await rows(ALICE, `update profiles set avatar_url='https://x.supabase.co/storage/v1/object/public/avatars/${ALICE}/avatar.webp' where id='${ALICE}' returning id`)).length === 1)
+check('follower reads avatar_url', (await rows(CAROL, `select avatar_url from profiles where id='${ALICE}'`))[0]?.avatar_url?.endsWith('/avatar.webp'))
+check('cannot set someone else\'s avatar_url', (await rows(BOB, `update profiles set avatar_url='x' where id='${ALICE}' returning id`)).length === 0)
+check('cannot update other profile columns', await throws(() => as(ALICE, `update profiles set created_at=now() where id='${ALICE}'`)))
+
+// ───────── v3: sharing ─────────
+check('owner shares with a follower', (await rows(ALICE, `insert into workout_shares (workout_id, user_id) values ('${SOLO}','${CAROL}') returning workout_id`)).length === 1)
+check('follower reads the shared workout and owner name', (await rows(CAROL, `select o.display_name from workouts w join profiles o on o.id = w.owner_id where w.id='${SOLO}'`))[0]?.display_name === 'Alice')
+const CAROL_W = (await rows(CAROL, `insert into workouts (title) values ('Carol W') returning id`))[0].id
+check('cannot share with someone you merely follow', await throws(() => as(CAROL, `insert into workout_shares (workout_id, user_id) values ('${CAROL_W}','${ALICE}')`)))
+check('cannot share with a stranger (v3)', await throws(() => as(ALICE, `insert into workout_shares (workout_id, user_id) values ('${SOLO}','${ERIN}')`)) && await throws(() => as(CAROL, `insert into workout_shares (workout_id, user_id) values ('${CAROL_W}','${ERIN}')`)))
+check('non-owner cannot share (v3)', await throws(() => as(BOB, `insert into workout_shares (workout_id, user_id) values ('${PPL}','${ALICE}')`)))
+check('follow_back works when followed', !(await throws(() => as(ALICE, `select follow_back('${CAROL}')`))) && (await asAdmin(`select count(*)::int n from follows where follower_id='${ALICE}' and followee_id='${CAROL}'`)).rows[0].n === 1)
+check('follow_back is idempotent', !(await throws(() => as(ALICE, `select follow_back('${CAROL}')`))))
+check('share allowed once followed back', (await rows(CAROL, `insert into workout_shares (workout_id, user_id) values ('${CAROL_W}','${ALICE}') returning workout_id`)).length === 1 && (await rows(ALICE, `select id from workouts where id='${CAROL_W}'`)).length === 1)
+
+// ───────── v3: custom exercises ─────────
+const exNames = async (uid) => (await rows(uid, `select name from custom_exercises order by name`)).map((r) => r.name)
+check('followers read custom exercises', same(await exNames(BOB), ['Bob Curl', 'Iso Row']) && same(await exNames(CAROL), ['Iso Row']) && same(await exNames(DAVE), ['Iso Row']))
+check('followee reads exercises of people they follow only', same(await exNames(ALICE), ['Bob Curl', 'Iso Row']))
+check('stranger reads no custom exercises (v3)', (await exNames(ERIN)).length === 0)
+check('follower cannot edit custom exercises', (await rows(BOB, `update custom_exercises set name='x' where name='Iso Row' returning id`)).length === 0)
+
+// ───────── v3: unfollow ─────────
+await as(CAROL, `select unfollow('${ALICE}')`)
+check('unfollow removes only that follow', (await asAdmin(`select count(*)::int n from follows where follower_id='${CAROL}' and followee_id='${ALICE}'`)).rows[0].n === 0 && (await asAdmin(`select count(*)::int n from follows where follower_id='${ALICE}' and followee_id='${CAROL}'`)).rows[0].n === 1)
+check('unfollow removes their shares to me', (await rows(CAROL, `select id from workouts where id='${SOLO}'`)).length === 0 && (await asAdmin(`select count(*)::int n from workout_shares where user_id='${CAROL}'`)).rows[0].n === 0)
+check('unfollow keeps my shares to them', (await rows(ALICE, `select id from workouts where id='${CAROL_W}'`)).length === 1)
+check('unfollow hides their custom exercises', (await exNames(CAROL)).length === 0)
+check('still see a follower\'s profile after unfollowing them', (await rows(CAROL, `select id from profiles where id='${ALICE}'`)).length === 1)
+check('unfollow when not following is a no-op', !(await throws(() => as(ERIN, `select unfollow('${ALICE}')`))))
+
+// ───────── v3: remove_follower ─────────
+await as(ALICE, `select remove_follower('${BOB}')`)
+check('remove_follower removes only that follow', (await asAdmin(`select count(*)::int n from follows where follower_id='${BOB}' and followee_id='${ALICE}'`)).rows[0].n === 0 && (await asAdmin(`select count(*)::int n from follows where follower_id='${ALICE}' and followee_id='${BOB}'`)).rows[0].n === 1)
+check('remove_follower removes my shares to them', (await rows(BOB, `select id from workouts where owner_id='${ALICE}'`)).length === 0)
+check('remove_follower keeps their shares to me', (await rows(ALICE, `select id from workouts where id='${COPY}'`)).length === 1)
+check('removed follower loses my custom exercises', same(await exNames(BOB), ['Bob Curl']))
+check('other followers untouched', (await rows(DAVE, `select id from workouts where id='${SOLO}'`)).length === 1)
+check('cannot share with a removed follower', await throws(() => as(ALICE, `insert into workout_shares (workout_id, user_id) values ('${SOLO}','${BOB}')`)))
+
+// ───────── v3: avatar storage ─────────
+const upload = (uid, bucket, name) => rows(uid, `insert into storage.objects (bucket_id, name) values ('${bucket}', '${name}') returning name`)
+check('upload own avatar', (await upload(ALICE, 'avatars', `${ALICE}/avatar.webp`)).length === 1)
+check('cannot upload into someone else\'s folder', await throws(() => upload(BOB, 'avatars', `${ALICE}/evil.webp`)))
+check('cannot upload outside a user folder', await throws(() => upload(BOB, 'avatars', `avatar.webp`)))
+check('avatar policy does not open other buckets', await throws(() => upload(BOB, 'other-bucket', `${BOB}/x.webp`)))
+check('exercise videos still upload to own folder', !(await throws(() => as(BOB, `insert into storage.objects (bucket_id, name) values ('exercise-videos', '${BOB}/v.mp4')`))))
+check('cannot overwrite someone else\'s avatar', (await rows(BOB, `update storage.objects set name='${BOB}/stolen.webp' where bucket_id='avatars' returning name`)).length === 0)
+check('cannot move own avatar into another folder', await throws(() => as(ALICE, `update storage.objects set name='${BOB}/a.webp' where name='${ALICE}/avatar.webp'`)))
+check('can overwrite own avatar (upsert)', (await rows(ALICE, `update storage.objects set name='${ALICE}/avatar.webp' where name='${ALICE}/avatar.webp' returning name`)).length === 1)
+check('cannot delete someone else\'s avatar', (await rows(BOB, `delete from storage.objects where bucket_id='avatars' returning name`)).length === 0)
+check('can delete own avatar', (await rows(ALICE, `delete from storage.objects where name='${ALICE}/avatar.webp' returning name`)).length === 1)
+check('anon cannot upload an avatar', await throws(() => asAnon(`insert into storage.objects (bucket_id, name) values ('avatars', '${ALICE}/a.webp')`)))
+
+// ───────── v3: signed out ─────────
+for (const t of ['profiles', 'workouts', 'workout_shares', 'follows', 'invites', 'custom_exercises', 'workout_sessions', 'set_logs']) {
+  check(`anon denied table ${t} (v3)`, await throws(() => asAnon(`select 1 from ${t}`)))
+}
+for (const f of [`accept_invite('${code}')`, `follow_back('${ALICE}')`, `unfollow('${ALICE}')`, `remove_follower('${ALICE}')`, `i_follow('${ALICE}')`, `follows_me('${ALICE}')`, `owns_workout('${PPL}')`, `is_shared_with_me('${PPL}')`, `* from get_shared_workout('55555555-5555-5555-5555-555555555555')`]) {
+  check(`anon denied ${f.replace(/\(.*/, '').replace('* from ', '')} (v3)`, await throws(() => asAnon(`select ${f}`)))
+}
+
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED'); process.exit(fails ? 1 : 0)

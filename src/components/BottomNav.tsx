@@ -1,7 +1,7 @@
-import type { ReactNode } from 'react'
-import { NavLink } from 'react-router-dom'
-import { useAuth } from '../lib/auth'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { NavLink, useLocation } from 'react-router-dom'
 import { useScrollingDown } from '../lib/hooks'
+import { useT } from '../lib/i18n'
 import { cx } from '../lib/util'
 
 // One stroke weight, one size: navigation is the one place icons earn their keep.
@@ -28,15 +28,7 @@ const ICONS: Record<string, ReactNode> = {
       <path d="m20 20-4.5-4.5" />
     </Icon>
   ),
-  friends: (
-    <Icon>
-      <circle cx="9" cy="9" r="3.2" />
-      <path d="M3.5 19c.6-3 2.9-4.8 5.5-4.8s4.9 1.8 5.5 4.8" />
-      <circle cx="17" cy="8" r="2.4" />
-      <path d="M16.5 13.4c2.1.2 3.7 1.7 4.1 4.1" />
-    </Icon>
-  ),
-  you: (
+  profile: (
     <Icon>
       <circle cx="12" cy="8.5" r="3.8" />
       <path d="M4.5 20c.9-3.6 3.9-5.6 7.5-5.6s6.6 2 7.5 5.6" />
@@ -44,47 +36,70 @@ const ICONS: Record<string, ReactNode> = {
   ),
 }
 
+const TABS = [
+  { to: '/', key: 'today', match: (p: string) => p === '/' },
+  { to: '/workouts', key: 'workouts', match: (p: string) => p.startsWith('/workouts') },
+  { to: '/library', key: 'library', match: (p: string) => p.startsWith('/library') || p.startsWith('/exercise') },
+  { to: '/profile', key: 'profile', match: (p: string) => p.startsWith('/profile') },
+] as const
+
+/**
+ * Floating glass pill. A liquid glass bubble sits under the active tab: pressing a tab pulls it
+ * there at once, it stretches while it travels, springs into place and catches a highlight.
+ */
 export function BottomNav() {
-  const { cloud } = useAuth()
+  const t = useT()
   const hidden = useScrollingDown()
-  const tabs = [
-    { to: '/', label: 'Today', icon: 'today', end: true },
-    { to: '/workouts', label: 'Workouts', icon: 'workouts' },
-    { to: '/library', label: 'Library', icon: 'library' },
-    ...(cloud ? [{ to: '/friends', label: 'Friends', icon: 'friends' }] : []),
-    { to: '/settings', label: 'You', icon: 'you' },
-  ]
+  const { pathname } = useLocation()
+  const active = TABS.findIndex((x) => x.match(pathname))
+  const [pressed, setPressed] = useState<number | null>(null)
+  const target = pressed ?? active
+  const [moving, setMoving] = useState(0)
+  const last = useRef(target)
+
+  // Replay the stretch every time the bubble changes tab.
+  useEffect(() => {
+    if (target < 0 || last.current === target) return
+    if (last.current >= 0) setMoving((m) => m + 1)
+    last.current = target
+  }, [target])
+  useEffect(() => setPressed(null), [pathname])
+
   return (
     <nav
-      aria-label="Main"
-      className={cx(
-        'fixed inset-x-0 bottom-0 z-30 px-4 transition-transform duration-300 ease-out',
-        hidden && 'translate-y-[calc(100%+12px)]',
-      )}
+      aria-label={t('nav.main')}
+      className={cx('fixed inset-x-0 bottom-0 z-30 px-4 transition-transform duration-300 ease-out', hidden && 'translate-y-[calc(100%+12px)]')}
       style={{ paddingBottom: 'max(env(safe-area-inset-bottom), 12px)' }}
     >
-      <ul className="glass-strong mx-auto flex h-[var(--nav-h)] max-w-md items-stretch rounded-full p-1.5">
-        {tabs.map((t) => (
-          <li key={t.to} className="flex-1">
-            <NavLink
-              to={t.to}
-              end={t.end}
-              className={({ isActive }) =>
-                cx(
-                  'flex h-full flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-semibold transition-colors duration-150',
-                  isActive ? 'bg-white/10 text-chalk' : 'text-faint active:text-dim',
-                )
-              }
-            >
-              {({ isActive }) => (
-                <>
-                  <span className={isActive ? 'text-[var(--color-red)] [&_svg]:[stroke:url(#brand-stroke)]' : ''}>{ICONS[t.icon]}</span>
-                  {t.label}
-                </>
-              )}
-            </NavLink>
-          </li>
-        ))}
+      <ul className="glass-strong relative mx-auto flex h-[var(--nav-h)] max-w-md items-stretch rounded-full p-1.5" onPointerLeave={() => setPressed(null)}>
+        <li
+          aria-hidden
+          className={cx('nav-bubble', target < 0 && 'opacity-0')}
+          style={{ width: `calc((100% - 12px) / ${TABS.length})`, transform: `translateX(${Math.max(target, 0) * 100}%)` }}
+        >
+          <span key={moving} className={cx('nav-bubble-body', moving > 0 && 'is-moving', pressed != null && 'is-pressed')} />
+        </li>
+        {TABS.map((tab, i) => {
+          const on = i === target
+          return (
+            <li key={tab.to} className="relative z-10 flex-1">
+              <NavLink
+                to={tab.to}
+                onPointerDown={() => setPressed(i)}
+                onPointerUp={() => setPressed(null)}
+                onPointerCancel={() => setPressed(null)}
+                aria-current={i === active ? 'page' : undefined}
+                className={cx(
+                  'flex h-full flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-semibold transition-colors duration-200 select-none',
+                  on ? 'text-chalk' : 'text-faint',
+                )}
+              >
+                <span className={cx('transition-transform duration-300', on && 'scale-110 [&_svg]:[stroke:url(#brand-stroke)]')}>{ICONS[tab.key]}</span>
+                {t(`nav.${tab.key}`)}
+              </NavLink>
+            </li>
+          )
+        })}
       </ul>
       {/* Gradient used by the active tab's icon stroke. */}
       <svg width="0" height="0" className="absolute" aria-hidden>

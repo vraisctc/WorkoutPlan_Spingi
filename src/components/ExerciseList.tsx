@@ -1,6 +1,7 @@
 import { useDeferredValue, useMemo, useState } from 'react'
 import { facets, hasMotion, searchExercises } from '../lib/exercises'
 import { useExercises } from '../lib/hooks'
+import { useI18n } from '../lib/i18n'
 import type { Exercise } from '../lib/types'
 import { ExerciseMedia } from './ExerciseMedia'
 import { Skeleton } from './Page'
@@ -12,6 +13,7 @@ const FEATURED = ['Machine', 'Cable Machine', 'Smith Machine', 'Barbell', 'Dumbb
 /** Search + two dropdown filters + list. Shared by the Library tab and the "add exercise" sheet. */
 export function ExerciseList({ onPick, picked }: { onPick: (e: Exercise) => void; picked?: Set<string> }) {
   const { all, isLoading, error } = useExercises()
+  const { t, term } = useI18n()
   const [q, setQ] = useState('')
   const [muscle, setMuscle] = useState('')
   const [equipment, setEquipment] = useState('')
@@ -23,19 +25,19 @@ export function ExerciseList({ onPick, picked }: { onPick: (e: Exercise) => void
     [f.equipment],
   )
   const results = useMemo(
-    () => searchExercises(all, { q: dq, muscle: muscle || undefined, equipment: equipment || undefined }),
-    [all, dq, muscle, equipment],
+    () => searchExercises(all, { q: dq, muscle: muscle || undefined, equipment: equipment || undefined, term }),
+    [all, dq, muscle, equipment, term],
   )
   const reset = () => setLimit(PAGE)
 
-  if (error) return <p className="py-8 text-dim">Could not load exercises. Check your connection and reload.</p>
+  if (error) return <p className="py-8 text-dim">{t('library.loadError')}</p>
 
   return (
     <div>
       <input
         className="field"
         type="search"
-        placeholder={all.length ? `Search ${all.length.toLocaleString()} exercises` : 'Search exercises'}
+        placeholder={all.length ? t('library.search', { n: all.length }) : t('library.searchEmpty')}
         value={q}
         onChange={(e) => {
           setQ(e.target.value)
@@ -44,25 +46,31 @@ export function ExerciseList({ onPick, picked }: { onPick: (e: Exercise) => void
       />
       <div className="mt-3 grid grid-cols-2 gap-3">
         <label>
-          <span className="label">Equipment</span>
+          <span className="label">{t('library.equipment')}</span>
           <select className="field mt-1" value={equipment} onChange={(e) => (setEquipment(e.target.value), reset())}>
-            <option value="">All equipment</option>
+            <option value="">{t('library.allEquipment')}</option>
             {equipmentOptions.map((v) => (
-              <option key={v}>{v}</option>
+              <option key={v} value={v}>
+                {term(v)}
+              </option>
             ))}
           </select>
         </label>
         <label>
-          <span className="label">Muscle</span>
+          <span className="label">{t('library.muscle')}</span>
           <select className="field mt-1" value={muscle} onChange={(e) => (setMuscle(e.target.value), reset())}>
-            <option value="">All muscles</option>
-            {f.muscles.map((v) => (
-              <option key={v}>{v}</option>
-            ))}
+            <option value="">{t('library.allMuscles')}</option>
+            {[...f.muscles]
+              .sort((a, b) => term(a).localeCompare(term(b)))
+              .map((v) => (
+                <option key={v} value={v}>
+                  {term(v)}
+                </option>
+              ))}
           </select>
         </label>
       </div>
-      <p className="label mt-4 mb-2">{isLoading ? 'Loading…' : `${results.length.toLocaleString()} results`}</p>
+      <p className="label mt-4 mb-2">{isLoading ? t('loading') : t('library.results', { n: results.length })}</p>
       {isLoading ? (
         <Skeleton rows={6} height={72} />
       ) : (
@@ -74,13 +82,13 @@ export function ExerciseList({ onPick, picked }: { onPick: (e: Exercise) => void
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-semibold">{e.name}</span>
                   <span className="block truncate text-[14px] text-dim">
-                    {[e.primary.join(', '), e.equipment.join(', ')].filter(Boolean).join(' · ')}
+                    {[e.primary.map(term).join(', '), e.equipment.map(term).join(', ')].filter(Boolean).join(' · ')}
                   </span>
                 </span>
                 {picked?.has(e.id) ? (
-                  <span className="label pr-1 text-chalk">Added</span>
+                  <span className="label pr-1 text-chalk">{t('library.added')}</span>
                 ) : (
-                  hasMotion(e) && <span className="label pr-1" title="Animated demo">▶</span>
+                  hasMotion(e) && <span className="label pr-1" title={t('library.animated')}>▶</span>
                 )}
               </button>
             </li>
@@ -89,7 +97,7 @@ export function ExerciseList({ onPick, picked }: { onPick: (e: Exercise) => void
       )}
       {results.length > limit && (
         <button className="btn mt-3 w-full" onClick={() => setLimit(limit + PAGE * 2)}>
-          Show more
+          {t('library.more')}
         </button>
       )}
     </div>

@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:rls": "node supabase/tests/rls-test.mjs",
-    "data": "tsx scripts/build-exercises.ts"
+    "data": "tsx scripts/build-exercises.ts",
+    "data:it": "node scripts/i18n/extract-steps.mjs && node scripts/build-details-it.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

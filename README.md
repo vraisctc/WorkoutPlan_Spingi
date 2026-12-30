@@ -1,6 +1,6 @@
 # SPINGI — workout builder PWA
 
-A free web app you install on iPhone from Safari. Build workouts from a library of 2,382 exercises (1,323 with animated GIF demos), share them with friends, and train with them: animated how-to, set logging, rest timer, offline in the gym. Friends can copy any workout you share and make it their own.
+A free web app you install on iPhone from Safari. Build workouts from a library of 2,382 exercises (1,323 with animated GIF demos), share them with the people who follow you, and train with them: animated how-to, set logging, rest timer, offline in the gym. Followers can copy any workout you share and make it their own. The app is in English and Italian.
 
 ## Run it
 
@@ -18,7 +18,8 @@ With no Supabase keys, the app runs in **on-device mode**: the library, workouts
    1. `supabase/migrations/001_init.sql`
    2. `002_grants.sql`
    3. `003_workouts_friends.sql`
-   4. `002_grants.sql` again
+   4. `004_follows.sql`
+   5. `002_grants.sql` again
 3. Authentication → Sign In / Providers → **Email**: keep it enabled and turn **Confirm email** off, then save.
    The app signs in with email + password and sends no emails. On iPhone an email link opens Safari, and a Safari login doesn't carry over to the Home Screen app.
 4. Copy `.env.example` to `.env.local` and fill in the Project URL and anon key (Project Settings → API).
@@ -29,6 +30,11 @@ With no Supabase keys, the app runs in **on-device mode**: the library, workouts
    - each program day becomes its own workout;
    - assignments become shares;
    - every coach/client link becomes a friendship.
+3. It runs in one transaction and refuses to run twice.
+
+**Upgrading from v2 (friends → follows):**
+1. Run `004_follows.sql`, then `002_grants.sql`, **before** deploying the new app.
+2. 004 turns every friendship into two follows (one each way), adds profile pictures (`avatar_url` and an `avatars` storage bucket) and drops `friendships`.
 3. It runs in one transaction and refuses to run twice.
 
 There is no "forgot password" flow yet. It needs email sending, which on Supabase means setting up your own SMTP first.
@@ -45,15 +51,16 @@ On iPhone: open the URL in Safari → Share → **Add to Home Screen**.
 
 ## How sharing works
 
-- **Friends → Invite** sends a `/join/<code>` link, valid 30 days. Whoever opens it and signs in becomes your friend (both ways).
-- **Workout → Share** (after saving) lets you tick friends. They see it under Workouts, "From friends", with your saved edits live, read-only. They can tap **Copy** to get their own editable copy.
+- **Profile → Share my follow link** sends a `/join/<code>` link, valid 30 days. Whoever opens it and signs in follows you. You can follow them back from Profile → Followers.
+- Following is one-way. Profile shows how many people you follow, how many follow you, and how many workouts you've finished.
+- **Workout → Share** (after saving) lets you tick any of your followers. They see it under Workouts, "Shared with you", with your saved edits live, read-only. They can tap **Copy** to get their own editable copy.
 - **Share copy link**: `/import/<token>` lets anyone signed in save their own copy. Later edits aren't sent.
-- **Remove a friend** to end every share between you, both ways.
+- **Unfollow** someone and their shares to you stop. **Remove a follower** and your shares to them stop.
 - Workout logs are private to each user.
 
 ## Offline
 
-The app shell, exercise list, instructions and icons are precached. Thumbnails and GIFs are cached the first time you see them (GIFs capped at 400). Workout logs are written to the device first and uploaded when back online (You → Sync shows anything waiting). Saving workouts needs a connection in cloud mode.
+The app shell, exercise list, instructions and icons are precached. Thumbnails and GIFs are cached the first time you see them (GIFs capped at 400). Workout logs are written to the device first and uploaded when back online (Profile → Sync shows anything waiting). Saving workouts needs a connection in cloud mode.
 
 ## Exercise data
 
@@ -67,7 +74,15 @@ The app shell, exercise list, instructions and icons are precached. Thumbnails a
 - **free-exercise-db** (Unlicense): step-by-step instructions and the two-frame images, loaded from jsDelivr pinned to a commit.
 - **ExerciseGymGifsDB** (v1.1.0, via jsDelivr): animated GIFs. This repo has **no license**, and its README says the GIFs were collected from the internet. They belong to their respective authors, and using them is at your own risk. GIFs are matched to library exercises by name; unmatched ones are added as new exercises. To swap in licensed media later, change `gif`/`video` per exercise in `scripts/merge.ts`.
 
-All three are credited in the app (You → Credits).
+All three are credited in the app (Profile → Credits).
+
+## Languages
+
+The app follows the phone's language (Italian or English), and Profile → Language switches it.
+- **App text:** `src/i18n/en.ts` is the source. `src/i18n/it.ts` must have every key (the typecheck and `src/lib/i18n.test.ts` enforce this). Muscle and equipment names are in `src/i18n/taxonomy.ts`.
+- **Exercise names** stay in English.
+- **How-to steps** are machine-translated. `scripts/i18n/steps.it.json` maps each English sentence to Italian.
+- `npm run data:it` extracts the English sentences and writes `public/data/details.it.json`. It lists any sentence without a translation, and those steps stay in English.
 
 `npm run brand` rebuilds the app icons and the login images from `assets-src/`.
 
@@ -87,14 +102,17 @@ npm run test:rls
   - the v1→v2 on-device data upgrade
   - rest timer math
   - the offline outbox
-- **`npm run test:rls`** runs 001 → 002 → v1 seed data → 003 → 002 in an in-memory Postgres. It then checks the conversion and every access rule (friends vs strangers, sharing, unfriending, share links, anonymous access).
+  - Italian text: every key is present, placeholders and plurals match
+  - Italian steps: every English step has a translation
+- **`npm run test:rls`** runs 001 → 002 → v1 seed data → 003 → 002 → 004 → 002 in an in-memory Postgres. It then checks both conversions and every access rule (followers vs strangers, follow back, sharing only to followers, unfollow and remove, profile pictures, share links, anonymous access).
 
 ## Layout
 
 - `src/pages/`:
   - Today, Workouts (overview + details), WorkoutEditor, WorkoutPlayer
   - Library, ExerciseDetail, CustomExerciseForm
-  - Friends, Join/Import, Settings, Login
+  - Profile, People (following / followers), Join/Import, Login
 - `src/lib/repo.ts`: the single data API (Supabase in cloud mode, IndexedDB in on-device mode)
 - `src/lib/sync.ts`: offline outbox for workout logs
-- `supabase/migrations/`: tables, row-level security, invite/share functions, video storage bucket
+- `src/lib/i18n.tsx`, `src/i18n/`: language switch and the English / Italian text
+- `supabase/migrations/`: tables, row-level security, follow/invite/share functions, video and profile-picture storage buckets

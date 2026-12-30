@@ -5,6 +5,7 @@ import { Empty, Page, Skeleton } from '../components/Page'
 import { db } from '../lib/db'
 import { CUSTOM_PREFIX } from '../lib/exercises'
 import { useExerciseDetails, useExercises } from '../lib/hooks'
+import { useI18n } from '../lib/i18n'
 import { currentUserId, recentLogs } from '../lib/repo'
 import type { Exercise, ExerciseDetails } from '../lib/types'
 
@@ -13,6 +14,7 @@ export default function ExerciseDetail() {
   const { byId, isLoading } = useExercises()
   const e = byId.get(id)
   const details = useExerciseDetails(id)
+  const { t } = useI18n()
   const me = useQuery({ queryKey: ['me'], queryFn: currentUserId })
   const custom = useQuery({
     queryKey: ['custom-owner', id],
@@ -22,8 +24,8 @@ export default function ExerciseDetail() {
 
   if (!e)
     return (
-      <Page title="Exercise" back compact>
-        {isLoading ? <Skeleton rows={1} height={280} /> : <Empty title="Exercise not found" />}
+      <Page title={t('exercise.title')} back compact>
+        {isLoading ? <Skeleton rows={1} height={280} /> : <Empty title={t('exercise.notFound')} />}
       </Page>
     )
   const canEdit = custom.data && custom.data.ownerId === me.data
@@ -35,7 +37,7 @@ export default function ExerciseDetail() {
       action={
         canEdit && (
           <Link className="btn btn-ghost btn-sm -mr-3" to={`/exercise/edit/${custom.data!.id}`}>
-            Edit
+            {t('edit')}
           </Link>
         )
       }
@@ -49,7 +51,7 @@ export default function ExerciseDetail() {
         </div>
       ) : details.instructions.length > 0 ? (
         <section className="mt-6">
-          <h2 className="label mb-2">How to</h2>
+          <h2 className="label mb-2">{t('exercise.howTo')}</h2>
           <ol className="glass flex flex-col gap-3 px-4 py-4">
             {details.instructions.map((s, i) => (
               <li key={i} className="flex gap-3 leading-relaxed">
@@ -60,7 +62,7 @@ export default function ExerciseDetail() {
           </ol>
         </section>
       ) : (
-        <p className="mt-6 text-dim">No written steps for this exercise yet.</p>
+        <p className="mt-6 text-dim">{t('exercise.noSteps')}</p>
       )}
       <History exerciseRef={e.id} />
     </Page>
@@ -68,12 +70,14 @@ export default function ExerciseDetail() {
 }
 
 export function ExerciseFacts({ e, d }: { e: Exercise; d?: ExerciseDetails }) {
+  const { t, term } = useI18n()
+  const level = e.difficulty && ['beginner', 'intermediate', 'advanced', 'expert'].includes(e.difficulty) ? t(`level.${e.difficulty}` as 'level.beginner') : ''
   const rows: [string, string][] = [
-    ['Primary', e.primary.join(', ')],
-    ['Secondary', e.secondary.join(', ')],
-    ['Equipment', e.equipment.join(', ')],
-    ['Level', e.difficulty ?? ''],
-    ['Type', [d?.mechanic, d?.force].filter(Boolean).join(' · ')],
+    [t('exercise.primary'), e.primary.map(term).join(', ')],
+    [t('exercise.secondary'), e.secondary.map(term).join(', ')],
+    [t('exercise.equipment'), e.equipment.map(term).join(', ')],
+    [t('exercise.level'), level],
+    [t('exercise.type'), [d?.mechanic, d?.force].filter((x): x is string => !!x).map(term).join(' · ')],
   ]
   return (
     <dl className="mt-3 grid grid-cols-[96px_1fr] gap-x-3 gap-y-1.5 text-[15px]">
@@ -91,15 +95,16 @@ export function ExerciseFacts({ e, d }: { e: Exercise; d?: ExerciseDetails }) {
 
 function History({ exerciseRef }: { exerciseRef: string }) {
   const logs = useQuery({ queryKey: ['logs', exerciseRef], queryFn: () => recentLogs(exerciseRef, 12) })
+  const { t, lang } = useI18n()
   if (!logs.data?.length) return null
   const best = Math.max(...logs.data.map((l) => l.weight))
   return (
     <section className="mt-6">
-      <h2 className="label mb-2">Your recent sets</h2>
+      <h2 className="label mb-2">{t('exercise.recent')}</h2>
       <ul className="glass px-4 py-1 font-mono text-[15px]">
         {logs.data.map((l) => (
           <li key={l.id} className="flex h-10 items-center justify-between text-dim">
-            <span>{new Date(l.doneAt).toLocaleDateString()}</span>
+            <span>{new Date(l.doneAt).toLocaleDateString(lang)}</span>
             <span className={l.weight === best ? 'brand-text font-bold' : 'text-chalk'}>
               {l.weight} {l.unit} × {l.reps}
             </span>

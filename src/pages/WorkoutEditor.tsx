@@ -8,18 +8,20 @@ import { ExerciseList } from '../components/ExerciseList'
 import { ExerciseMedia } from '../components/ExerciseMedia'
 import { Empty, ErrorNote, Page, Skeleton } from '../components/Page'
 import { Sheet } from '../components/Sheet'
-import { prescription } from '../components/WorkoutBits'
+import { prescription, workoutMeta } from '../components/WorkoutBits'
 import { useAuth } from '../lib/auth'
 import { useDefaultRest, useExercises } from '../lib/hooks'
+import { useI18n } from '../lib/i18n'
 import { deleteWorkout, draftWorkout, getWorkout, saveWorkout } from '../lib/repo'
 import type { Workout, WorkoutItem } from '../lib/types'
-import { WEEKDAYS, cx, estimateMinutes, uid } from '../lib/util'
+import { cx, uid } from '../lib/util'
 import { ShareSheet } from './ShareSheet'
 
 /** /workout/new and /workout/:id/edit. Nothing is stored until Save. */
 export default function WorkoutEditor() {
   const { id } = useParams()
   const isNew = !id
+  const { t } = useI18n()
   const q = useQuery({
     queryKey: ['workout-edit', id ?? 'new'],
     queryFn: () => (isNew ? draftWorkout() : getWorkout(id!)),
@@ -34,8 +36,8 @@ export default function WorkoutEditor() {
     )
   if (!q.data || q.data.sharedWithMe)
     return (
-      <Page title="Workout" back compact>
-        <Empty title={q.data ? 'Shared workouts are read-only' : 'Workout not found'}>{q.data && 'Copy it from the Workouts tab to edit your own version.'}</Empty>
+      <Page title={t('workouts.title')} back compact>
+        <Empty title={q.data ? t('editor.readOnly') : t('editor.notFound')}>{q.data && t('editor.readOnlyBody')}</Empty>
       </Page>
     )
   return <Editor key={q.data.id} initial={q.data} isNew={isNew} />
@@ -49,6 +51,7 @@ function Editor({ initial, isNew }: { initial: Workout; isNew: boolean }) {
   const qc = useQueryClient()
   const { cloud } = useAuth()
   const [defaultRest] = useDefaultRest()
+  const { t, days } = useI18n()
   const [saved, setSaved] = useState<Workout | null>(isNew ? null : initial)
   const [w, setW] = useState(initial)
   const [picker, setPicker] = useState(false)
@@ -84,7 +87,7 @@ function Editor({ initial, isNew }: { initial: Workout; isNew: boolean }) {
   })
 
   const leave = () => {
-    if (dirty && (saved || w.items.length || w.title) && !confirm('Discard your unsaved changes?')) return
+    if (dirty && (saved || w.items.length || w.title) && !confirm(t('editor.discard'))) return
     nav(saved ? `/workouts?w=${saved.id}` : '/workouts')
   }
   const addItem = (item: Partial<WorkoutItem> & Pick<WorkoutItem, 'kind'>) =>
@@ -105,7 +108,7 @@ function Editor({ initial, isNew }: { initial: Workout; isNew: boolean }) {
       return { ...cur, items: arrayMove(cur.items, from, to) }
     })
   }
-  const min = estimateMinutes(w.items)
+  const exCount = w.items.filter((i) => i.kind === 'exercise').length
   let n = 0
 
   return (
@@ -114,21 +117,21 @@ function Editor({ initial, isNew }: { initial: Workout; isNew: boolean }) {
         <div className="absolute inset-0 -z-10 bg-gradient-to-b from-ink via-ink/90 to-transparent" />
         <div className="flex h-14 items-center gap-2">
           <button className="btn btn-ghost btn-sm -ml-3" onClick={leave}>
-            ‹ Back
+            ‹ {t('back')}
           </button>
-          <span className="meta flex-1 text-center">{save.isPending ? 'Saving…' : dirty ? 'Unsaved changes' : 'Saved'}</span>
+          <span className="meta flex-1 text-center">{save.isPending ? t('saving') : dirty ? t('editor.unsaved') : t('editor.saved')}</span>
           {cloud && (
             <button
               className="btn btn-sm"
               disabled={dirty || !saved}
-              title={dirty || !saved ? 'Save first to share' : undefined}
+              title={dirty || !saved ? t('editor.saveFirst') : undefined}
               onClick={() => setShare(true)}
             >
-              Share
+              {t('share')}
             </button>
           )}
           <button className={cx('btn btn-sm', canSave && 'btn-primary')} disabled={!canSave || save.isPending} onClick={() => save.mutate()}>
-            Save
+            {t('save')}
           </button>
         </div>
       </header>
@@ -137,7 +140,7 @@ function Editor({ initial, isNew }: { initial: Workout; isNew: boolean }) {
       <input
         className="field display mt-2 text-[28px]"
         value={w.title}
-        placeholder="Workout name"
+        placeholder={t('editor.namePh')}
         autoFocus={isNew}
         onChange={(e) => setW({ ...w, title: e.target.value })}
       />
@@ -145,16 +148,16 @@ function Editor({ initial, isNew }: { initial: Workout; isNew: boolean }) {
         className="field mt-3 min-h-[48px]"
         rows={2}
         value={w.description}
-        placeholder="Goal or notes (optional)"
+        placeholder={t('editor.notesPh')}
         onChange={(e) => setW({ ...w, description: e.target.value })}
       />
 
       <div className="mt-4 flex items-center justify-between">
-        <span className="label">Days</span>
-        {min > 0 && <span className="label text-dim">~{min} min · {w.items.filter((i) => i.kind === 'exercise').length} exercises</span>}
+        <span className="label">{t('editor.days')}</span>
+        {exCount > 0 && <span className="label text-dim">{workoutMeta(w, t)}</span>}
       </div>
       <div className="mt-2 grid grid-cols-7 gap-1.5" role="group" aria-label="Weekdays">
-        {WEEKDAYS.map((d, i) => {
+        {days.map((d, i) => {
           const on = w.weekdays.includes(i + 1)
           return (
             <button
@@ -174,7 +177,7 @@ function Editor({ initial, isNew }: { initial: Workout; isNew: boolean }) {
         })}
       </div>
 
-      <h2 className="label mt-6 mb-2">Exercises</h2>
+      <h2 className="label mt-6 mb-2">{t('editor.exercises')}</h2>
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
         <SortableContext items={w.items.map((i) => i.id)} strategy={verticalListSortingStrategy}>
           <ul className="flex flex-col gap-2">
@@ -192,27 +195,27 @@ function Editor({ initial, isNew }: { initial: Workout; isNew: boolean }) {
           </ul>
         </SortableContext>
       </DndContext>
-      {!w.items.length && <p className="glass px-4 py-6 text-center text-dim">Add exercises from the library.</p>}
+      {!w.items.length && <p className="glass px-4 py-6 text-center text-dim">{t('editor.emptyList')}</p>}
 
       <div className="mt-3 grid grid-cols-2 gap-2">
         <button className="btn col-span-2" onClick={() => setPicker(true)}>
-          + Exercise
+          {t('editor.addExercise')}
         </button>
-        <button className="btn btn-sm" onClick={() => addItem({ kind: 'warmup', label: '5 min easy cardio', sets: 1, reps: '', restSec: 0 })}>
-          + Warmup
+        <button className="btn btn-sm" onClick={() => addItem({ kind: 'warmup', label: t('editor.warmupDefault'), sets: 1, reps: '', restSec: 0 })}>
+          {t('editor.addWarmup')}
         </button>
-        <button className="btn btn-sm" onClick={() => addItem({ kind: 'divider', label: 'Superset', sets: 0, reps: '', restSec: 0 })}>
-          + Divider
+        <button className="btn btn-sm" onClick={() => addItem({ kind: 'divider', label: t('editor.dividerDefault'), sets: 0, reps: '', restSec: 0 })}>
+          {t('editor.addDivider')}
         </button>
       </div>
 
       {saved && (
-        <button className="btn btn-ghost mt-10 w-full text-warn" onClick={() => confirm('Delete this workout?') && remove.mutate()}>
-          Delete workout
+        <button className="btn btn-ghost mt-10 w-full text-warn" onClick={() => confirm(t('editor.confirmDelete')) && remove.mutate()}>
+          {t('editor.delete')}
         </button>
       )}
 
-      <Sheet open={picker} onClose={() => setPicker(false)} title="Add exercises">
+      <Sheet open={picker} onClose={() => setPicker(false)} title={t('editor.pickTitle')}>
         <ExerciseList picked={new Set(w.items.map((i) => i.exerciseRef))} onPick={(e) => addItem({ kind: 'exercise', exerciseRef: e.id })} />
       </Sheet>
       {share && saved && <ShareSheet workout={saved} onClose={() => setShare(false)} />}
@@ -230,16 +233,17 @@ function ItemRow(props: {
 }) {
   const { item } = props
   const { byId } = useExercises()
+  const { t } = useI18n()
   const ex = byId.get(item.exerciseRef)
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: item.id })
   const style = { transform: CSS.Transform.toString(transform), transition, zIndex: isDragging ? 10 : undefined }
   const handle = (
-    <button className="cursor-grab touch-none px-1.5 py-3 font-mono text-faint" aria-label="Drag to reorder" {...attributes} {...listeners}>
+    <button className="cursor-grab touch-none px-1.5 py-3 font-mono text-faint" aria-label={t('editor.drag')} {...attributes} {...listeners}>
       ⋮⋮
     </button>
   )
   const remove = (
-    <button className="px-2 text-faint" onClick={props.onRemove} aria-label="Remove">
+    <button className="px-2 text-faint" onClick={props.onRemove} aria-label={t('remove')}>
       ✕
     </button>
   )
@@ -248,7 +252,7 @@ function ItemRow(props: {
     return (
       <li ref={setNodeRef} style={style} className="glass flex h-[56px] items-center gap-2 pr-2">
         {handle}
-        <span className="label w-16 shrink-0">{item.kind === 'warmup' ? 'Warmup' : 'Divider'}</span>
+        <span className="label w-16 shrink-0">{item.kind === 'warmup' ? t('editor.warmup') : t('editor.divider')}</span>
         <input className="min-w-0 flex-1 bg-transparent outline-none" value={item.label ?? ''} onChange={(e) => props.onChange({ label: e.target.value })} />
         {remove}
       </li>
@@ -262,26 +266,26 @@ function ItemRow(props: {
         <button className="min-w-0 flex-1 text-left" onClick={props.onToggle}>
           <span className="block truncate font-semibold">
             <span className="mr-2 font-mono text-[13px] text-faint">{props.n}</span>
-            {ex?.name ?? 'Unknown exercise'}
+            {ex?.name ?? t('workout.unknown')}
           </span>
-          <span className="meta block truncate">{prescription(item)}</span>
+          <span className="meta block truncate">{prescription(item, t)}</span>
         </button>
       </div>
       {props.open && (
         <div className="grid grid-cols-4 gap-2 px-3 pb-3">
-          <NumField label="Sets" value={item.sets} onChange={(v) => props.onChange({ sets: v })} />
-          <TextField label="Reps" value={item.reps} onChange={(v) => props.onChange({ reps: v })} />
-          <TextField label="RPE" value={item.rpe ?? ''} onChange={(v) => props.onChange({ rpe: v || undefined })} />
-          <NumField label="Rest s" value={item.restSec} step={15} onChange={(v) => props.onChange({ restSec: v })} />
+          <NumField label={t('editor.sets')} value={item.sets} onChange={(v) => props.onChange({ sets: v })} />
+          <TextField label={t('editor.reps')} value={item.reps} onChange={(v) => props.onChange({ reps: v })} />
+          <TextField label={t('editor.rpe')} value={item.rpe ?? ''} onChange={(v) => props.onChange({ rpe: v || undefined })} />
+          <NumField label={t('editor.restSec')} value={item.restSec} step={15} onChange={(v) => props.onChange({ restSec: v })} />
           <div className="col-span-4">
-            <TextField label="Target weight" value={item.targetWeight?.toString() ?? ''} inputMode="decimal" onChange={(v) => props.onChange({ targetWeight: v ? Number(v.replace(',', '.')) || 0 : undefined })} />
+            <TextField label={t('editor.target')} value={item.targetWeight?.toString() ?? ''} inputMode="decimal" onChange={(v) => props.onChange({ targetWeight: v ? Number(v.replace(',', '.')) || 0 : undefined })} />
           </div>
           <label className="col-span-4">
-            <span className="label">Notes</span>
-            <textarea className="field mt-1" rows={2} value={item.notes ?? ''} placeholder="Tempo, cues, machine setting…" onChange={(e) => props.onChange({ notes: e.target.value || undefined })} />
+            <span className="label">{t('editor.notes')}</span>
+            <textarea className="field mt-1" rows={2} value={item.notes ?? ''} placeholder={t('editor.itemNotesPh')} onChange={(e) => props.onChange({ notes: e.target.value || undefined })} />
           </label>
           <button className="btn btn-ghost btn-sm col-span-4 text-warn" onClick={props.onRemove}>
-            Remove exercise
+            {t('editor.removeExercise')}
           </button>
         </div>
       )}

@@ -41,6 +41,7 @@ export interface Workout {
   /** A friend shared this workout with you (read-only; you can copy it). */
   sharedWithMe?: boolean
   ownerName?: string
+  ownerAvatar?: string | null
 }
 
 export interface CustomExercise {
@@ -76,9 +77,14 @@ export interface SetLog {
 export interface Profile {
   id: string
   displayName: string
+  avatarUrl?: string | null
 }
 
-export interface Friend {
+/** Someone you follow or who follows you. */
+export interface Person {
   id: string
   displayName: string
+  avatarUrl?: string | null
+  iFollow: boolean
+  followsMe: boolean
 }

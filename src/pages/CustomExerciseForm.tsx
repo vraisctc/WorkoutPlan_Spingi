@@ -5,6 +5,7 @@ import { ErrorNote, Page } from '../components/Page'
 import { db } from '../lib/db'
 import { CUSTOM_PREFIX, facets } from '../lib/exercises'
 import { useExercises, useVideoSrc } from '../lib/hooks'
+import { useI18n } from '../lib/i18n'
 import { MAX_VIDEO_MB, deleteCustomExercise, saveCustomExercise } from '../lib/repo'
 import { cx, uid } from '../lib/util'
 
@@ -13,6 +14,7 @@ export default function CustomExerciseForm() {
   const nav = useNavigate()
   const qc = useQueryClient()
   const { all } = useExercises()
+  const { t, term } = useI18n()
   const existing = useQuery({ queryKey: ['custom', id], queryFn: () => db.customExercises.get(id!).then((x) => x ?? null), enabled: !!id })
   const [name, setName] = useState('')
   const [primary, setPrimary] = useState<string[]>([])
@@ -61,7 +63,7 @@ export default function CustomExerciseForm() {
 
   const video = preview ?? savedVideo
   return (
-    <Page title={id ? 'Edit exercise' : 'Custom exercise'} back compact>
+    <Page title={id ? t('custom.titleEdit') : t('custom.titleNew')} back compact>
       <form
         onSubmit={(e) => {
           e.preventDefault()
@@ -69,19 +71,19 @@ export default function CustomExerciseForm() {
         }}
       >
         <label className="mt-2 block">
-          <span className="label">Name</span>
-          <input className="field mt-1" required value={name} placeholder="e.g. Hammer Strength Iso Row" onChange={(e) => setName(e.target.value)} />
+          <span className="label">{t('custom.name')}</span>
+          <input className="field mt-1" required value={name} placeholder={t('custom.namePh')} onChange={(e) => setName(e.target.value)} />
         </label>
 
         <div className="mt-4">
-          <span className="label">Demo video</span>
+          <span className="label">{t('custom.video')}</span>
           {video ? (
             <video src={video} className="mt-1 aspect-[4/3] w-full rounded-md bg-black object-contain" controls muted playsInline loop />
           ) : (
-            <p className="mt-1 text-[15px] text-dim">Record a short clip (5–15 s) of the movement. Friends see it looping too.</p>
+            <p className="mt-1 text-[15px] text-dim">{t('custom.videoHint')}</p>
           )}
           <label className="btn mt-2 w-full">
-            {video ? 'Replace video' : 'Record or choose video'}
+            {video ? t('custom.replaceVideo') : t('custom.recordVideo')}
             <input
               type="file"
               accept="video/*"
@@ -89,28 +91,28 @@ export default function CustomExerciseForm() {
               className="hidden"
               onChange={(e) => {
                 const v = e.target.files?.[0]
-                if (v && v.size > MAX_VIDEO_MB * 1024 * 1024) return alert(`That clip is over ${MAX_VIDEO_MB} MB. Record a shorter one.`)
+                if (v && v.size > MAX_VIDEO_MB * 1024 * 1024) return alert(t('custom.tooBig', { mb: MAX_VIDEO_MB }))
                 setFile(v ?? null)
               }}
             />
           </label>
         </div>
 
-        <Picker label="Primary muscles" options={f.muscles} value={primary} onChange={setPrimary} />
-        <Picker label="Equipment" options={f.equipment} value={equipment} onChange={setEquipment} />
+        <Picker label={t('custom.primary')} options={f.muscles} value={primary} onChange={setPrimary} term={term} />
+        <Picker label={t('custom.equipment')} options={f.equipment} value={equipment} onChange={setEquipment} term={term} />
 
         <label className="mt-4 block">
-          <span className="label">Steps · one per line</span>
-          <textarea className="field mt-1" rows={5} value={steps} onChange={(e) => setSteps(e.target.value)} placeholder={'Set the seat so handles are at chest height\nPull elbows back, squeeze shoulder blades\nReturn slowly'} />
+          <span className="label">{t('custom.steps')}</span>
+          <textarea className="field mt-1" rows={5} value={steps} onChange={(e) => setSteps(e.target.value)} placeholder={t('custom.stepsPh')} />
         </label>
 
         <ErrorNote error={save.error ?? remove.error} />
         <button className="btn btn-primary mt-6 w-full" disabled={save.isPending || !name.trim()}>
-          {save.isPending ? (file ? 'Uploading…' : 'Saving…') : 'Save exercise'}
+          {save.isPending ? (file ? t('custom.uploading') : t('saving')) : t('custom.save')}
         </button>
         {id && (
-          <button type="button" className="btn btn-ghost mt-2 w-full text-warn" onClick={() => confirm('Delete this exercise? Workouts using it will show it as unknown.') && remove.mutate()}>
-            Delete exercise
+          <button type="button" className="btn btn-ghost mt-2 w-full text-warn" onClick={() => confirm(t('custom.confirmDelete')) && remove.mutate()}>
+            {t('custom.delete')}
           </button>
         )}
       </form>
@@ -118,7 +120,7 @@ export default function CustomExerciseForm() {
   )
 }
 
-function Picker({ label, options, value, onChange }: { label: string; options: string[]; value: string[]; onChange: (v: string[]) => void }) {
+function Picker({ label, options, value, onChange, term }: { label: string; options: string[]; value: string[]; onChange: (v: string[]) => void; term: (v: string) => string }) {
   return (
     <div className="mt-4">
       <span className="label">{label}</span>
@@ -127,7 +129,7 @@ function Picker({ label, options, value, onChange }: { label: string; options: s
           const on = value.includes(o)
           return (
             <button type="button" key={o} className={cx('chip')} aria-pressed={on} onClick={() => onChange(on ? value.filter((x) => x !== o) : [...value, o])}>
-              {o}
+              {term(o)}
             </button>
           )
         })}

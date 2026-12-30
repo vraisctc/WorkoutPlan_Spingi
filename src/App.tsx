@@ -2,13 +2,14 @@ import { useLayoutEffect, useRef } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { BottomNav } from './components/BottomNav'
 import { useAuth } from './lib/auth'
+import { useT } from './lib/i18n'
 import CustomExerciseForm from './pages/CustomExerciseForm'
 import ExerciseDetail from './pages/ExerciseDetail'
-import Friends from './pages/Friends'
 import { ImportWorkout, Join } from './pages/Join'
 import Library from './pages/Library'
 import Login from './pages/Login'
-import Settings from './pages/Settings'
+import People from './pages/People'
+import Profile from './pages/Profile'
 import Today from './pages/Today'
 import WorkoutEditor from './pages/WorkoutEditor'
 import WorkoutPlayer from './pages/WorkoutPlayer'
@@ -17,14 +18,15 @@ import Workouts from './pages/Workouts'
 export default function App() {
   const { cloud, ready, session } = useAuth()
   const loc = useLocation()
+  const t = useT()
   useScrollMemory(loc.pathname)
 
   if (!ready) return null
   if (cloud && !session) {
     const reason = loc.pathname.startsWith('/join/')
-      ? 'Sign in to accept the friend invite.'
+      ? t('login.reasonJoin')
       : loc.pathname.startsWith('/import/')
-        ? 'Sign in to save this shared workout.'
+        ? t('login.reasonImport')
         : undefined
     return <Login reason={reason} />
   }
@@ -42,13 +44,15 @@ export default function App() {
         <Route path="/exercise/new" element={<CustomExerciseForm />} />
         <Route path="/exercise/edit/:id" element={<CustomExerciseForm />} />
         <Route path="/exercise/:id" element={<ExerciseDetail />} />
-        <Route path="/friends" element={cloud ? <Friends /> : <Navigate to="/" replace />} />
         <Route path="/join/:code" element={<Join />} />
         <Route path="/import/:token" element={<ImportWorkout />} />
-        <Route path="/settings" element={<Settings />} />
+        <Route path="/profile" element={<Profile />} />
+        <Route path="/profile/:which" element={cloud ? <People /> : <Navigate to="/profile" replace />} />
         {/* v1 links */}
         <Route path="/programs" element={<Navigate to="/workouts" replace />} />
-        <Route path="/clients" element={<Navigate to="/friends" replace />} />
+        <Route path="/clients" element={<Navigate to="/profile/followers" replace />} />
+        <Route path="/friends" element={<Navigate to="/profile/following" replace />} />
+        <Route path="/settings" element={<Navigate to="/profile" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       {!focused && <BottomNav />}

@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { db } from './db'
+import { useI18n } from './i18n'
 import { CUSTOM_PREFIX, customToExercise, loadDetails, loadLibrary } from './exercises'
 import { listCustomExercises, listWorkouts } from './repo'
 import type { Exercise, ExerciseDetails } from './types'
@@ -28,7 +29,8 @@ export function useExercises() {
 /** Instructions for one exercise (custom ones carry their own). */
 export function useExerciseDetails(id: string): ExerciseDetails | undefined {
   const isCustom = id.startsWith(CUSTOM_PREFIX)
-  const details = useQuery({ queryKey: ['exercise-details'], queryFn: loadDetails, staleTime: Infinity, enabled: !isCustom })
+  const { lang } = useI18n()
+  const details = useQuery({ queryKey: ['exercise-details', lang], queryFn: () => loadDetails(lang), staleTime: Infinity, enabled: !isCustom })
   const custom = useQuery({
     queryKey: ['custom-exercise', id],
     queryFn: () => db.customExercises.get(id.slice(CUSTOM_PREFIX.length)).then((x) => x ?? null),
