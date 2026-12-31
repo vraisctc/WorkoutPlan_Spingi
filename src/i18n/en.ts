@@ -51,8 +51,11 @@ export const en = {
   'install.hide': 'Hide',
 
   // Today
-  'today.done': 'Workout done',
-  'today.doneBody': { one: '{n} set logged. Nice work.', other: '{n} sets logged. Nice work.' },
+  'done.great': 'Great work',
+  'done.time': 'Workout time',
+  'done.volume': 'Total volume',
+  'done.sets': { one: '{n} set', other: '{n} sets' },
+  'done.close': 'Close',
   'today.inProgress': 'In progress',
   'today.progressMeta': { one: 'Started {time} · {n} set logged', other: 'Started {time} · {n} sets logged' },
   'today.resume': 'Resume',
@@ -202,6 +205,13 @@ export const en = {
   'timer.demo': 'Demo',
   'timer.show': 'Show timer',
   'timer.stop': 'Stop',
+  'push.title': 'Lock screen alerts',
+  'push.toggle': 'Alert me when time is up',
+  'push.hint': 'A notification when a rest or timed set ends, even with the phone locked. It can arrive a few seconds late.',
+  'push.needsHome': 'Add SPINGI to your Home Screen (Share → Add to Home Screen) and open it from there to turn alerts on.',
+  'push.blocked': 'Notifications are off for SPINGI. Turn them on in iPhone Settings → Notifications → SPINGI.',
+  'push.failed': 'Could not turn alerts on. Check your connection and try again.',
+  'push.timeUp': "Time's up",
 
   // Library + exercise
   'library.title': 'Library',
@@ -268,6 +278,7 @@ export const en = {
   'profile.install': 'How to install',
   'profile.credits': 'Credits',
   'profile.creator': 'SPINGI app created by Cheikh Tidiane Ciss',
+  'profile.more': 'More…',
   'profile.inspired': 'Workout flow inspired by My Workouts by Chathushka Imasara (MIT).',
   'profile.creditsIt': 'How-to steps machine-translated to Italian.',
   'profile.onDevice': 'On-device mode: everything is saved on this phone only. Connect Supabase (see README) to sign in, follow friends and sync.',

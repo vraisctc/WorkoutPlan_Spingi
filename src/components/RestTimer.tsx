@@ -5,30 +5,50 @@ import { formatDuration } from '../lib/util'
 
 let audio: AudioContext | null = null
 
-/** Call from a tap handler: iOS only allows sound from an AudioContext created/resumed in a user gesture. */
+/**
+ * Call from a tap handler. iOS only plays Web Audio from a context that a tap created or resumed,
+ * and it stops the context again (state "suspended" or "interrupted") after the screen locks, a
+ * call, Siri or another app's sound. So every tap in the player calls this: it resumes the context
+ * and plays one silent sample inside the tap, which is what lets later, untapped beeps through.
+ */
 export function unlockAudio() {
   try {
     audio ??= new AudioContext()
-    void audio.resume()
+    if (audio.state !== 'running') void audio.resume().catch(() => {})
+    const src = audio.createBufferSource()
+    src.buffer = audio.createBuffer(1, 1, 22050)
+    src.connect(audio.destination)
+    src.start(0)
   } catch {
     /* no audio support */
   }
 }
 
+/** Try to wake the context without a tap (works on return to the app on most browsers). */
+export function wakeAudio() {
+  if (audio && audio.state !== 'running') void audio.resume().catch(() => {})
+}
+
 function tone(freqs: number[], gap = 0.22, len = 0.18, vol = 0.3) {
   if (!audio) return
-  const t = audio.currentTime
-  for (const [i, f] of freqs.entries()) {
-    const o = audio.createOscillator()
-    const g = audio.createGain()
-    o.frequency.value = f
-    g.gain.setValueAtTime(0.0001, t + i * gap)
-    g.gain.exponentialRampToValueAtTime(vol, t + i * gap + 0.02)
-    g.gain.exponentialRampToValueAtTime(0.0001, t + i * gap + len)
-    o.connect(g).connect(audio.destination)
-    o.start(t + i * gap)
-    o.stop(t + i * gap + len + 0.02)
+  const ctx = audio
+  const play = () => {
+    // A little ahead of "now": a start time already in the past is dropped on some devices.
+    const t = ctx.currentTime + 0.03
+    for (const [i, f] of freqs.entries()) {
+      const o = ctx.createOscillator()
+      const g = ctx.createGain()
+      o.frequency.value = f
+      g.gain.setValueAtTime(0.0001, t + i * gap)
+      g.gain.exponentialRampToValueAtTime(vol, t + i * gap + 0.02)
+      g.gain.exponentialRampToValueAtTime(0.0001, t + i * gap + len)
+      o.connect(g).connect(ctx.destination)
+      o.start(t + i * gap)
+      o.stop(t + i * gap + len + 0.02)
+    }
   }
+  if (ctx.state === 'running') play()
+  else ctx.resume().then(play, () => {})
 }
 /** End of a countdown. */
 export const beep = () => (tone([880, 880, 1320]), navigator.vibrate?.([200, 100, 200]))

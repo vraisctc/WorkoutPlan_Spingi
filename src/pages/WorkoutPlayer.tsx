@@ -1,15 +1,17 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams } from 'react-router-dom'
 import { ExerciseMedia } from '../components/ExerciseMedia'
 import { Empty, Page, Skeleton } from '../components/Page'
-import { TimerBar, TimerDial, beep, tick, unlockAudio } from '../components/RestTimer'
+import { TimerBar, TimerDial, beep, tick, unlockAudio, wakeAudio } from '../components/RestTimer'
 import { TimerModePicker } from '../components/TimerModePicker'
 import { Sheet } from '../components/Sheet'
+import { goBack } from '../lib/back'
 import { db } from '../lib/db'
 import { useExerciseDetails, useExercises, useSetting, useUnit } from '../lib/hooks'
 import { afterUnit, firstUnit } from '../lib/flow'
+import { clearAlarm, disablePush, enablePush, pushState, setAlarm } from '../lib/push'
 import { circuitCursor, expectedSets } from '../lib/workout'
 import { useI18n } from '../lib/i18n'
 import { deleteLog, getWorkout, recentLogs, saveLog, saveSession } from '../lib/repo'
@@ -83,9 +85,12 @@ function Player(props: { steps: WorkoutItem[]; session: WorkoutSession; index: n
   // The workout sets the timer; the header button changes it for this session only.
   const [override, setOverride] = useSetting<TimerMode | null>('timer:' + session.id, null)
   const mode = override ?? props.workoutTimer
+  // Lock-screen alerts, a per-device choice (see lib/push.ts).
+  const [pushOn, setPushOn] = useSetting<boolean>('push', false)
   const [overview, setOverview] = useState(false)
   const [timerSheet, setTimerSheet] = useState(false)
   const [howTo, setHowTo] = useState<string | null>(null)
+  const root = useRef<HTMLDivElement>(null)
   const [timer, setTimerState] = useState<TimerState | null>(() => JSON.parse(localStorage.getItem(TIMER_KEY) ?? 'null'))
   const setTimer = useCallback((t: TimerState | null) => {
     if (t) localStorage.setItem(TIMER_KEY, JSON.stringify(t))
@@ -106,6 +111,16 @@ function Player(props: { steps: WorkoutItem[]; session: WorkoutSession; index: n
     [session.id],
   )
   const now = useNow(timer || clock != null ? 250 : null)
+  // Keep sound working: any tap re-unlocks it (iOS stops it after a lock, call or other app's audio).
+  useEffect(() => {
+    const onVisible = () => document.visibilityState === 'visible' && wakeAudio()
+    document.addEventListener('pointerdown', unlockAudio, true)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      document.removeEventListener('pointerdown', unlockAudio, true)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [])
   const logs = useLiveQuery(() => db.logs.where('sessionId').equals(session.id).toArray(), [session.id]) ?? []
   const step = steps[Math.min(index, steps.length - 1)]
   const doneBy = (item: WorkoutItem) =>
@@ -222,6 +237,7 @@ function Player(props: { steps: WorkoutItem[]; session: WorkoutSession; index: n
     await db.active.delete('active')
     setTimer(null)
     setClock(null)
+    if (pushOn) void clearAlarm().catch(() => {})
     localStorage.removeItem('setting:timer:' + session.id)
     qc.invalidateQueries({ queryKey: ['logs'] })
     nav('/?done=' + session.id, { replace: true })
@@ -261,6 +277,14 @@ function Player(props: { steps: WorkoutItem[]; session: WorkoutSession; index: n
     label = cur ? unitLabel(cur) : t('timer.work')
     sub = step.kind === 'circuit' ? (cur ? unitName(cur) : undefined) : t('timer.clockHint')
   }
+  // Lock-screen alert for the running countdown: moved whenever it changes, cleared when none runs.
+  useEffect(() => {
+    if (!pushOn) return
+    const live = timer && !timer.ended ? timer : null
+    const work = live?.phase === 'work' && live.unit
+    const done = !live ? clearAlarm() : work ? setAlarm(live.endsAt, t('push.timeUp'), `${unitName(work)} · ${unitLabel(work)}`) : setAlarm(live.endsAt, t('timer.restDone'), sub ?? '')
+    done.catch(() => {})
+  }, [pushOn, timer?.endsAt, timer?.ended, !!timer]) // eslint-disable-line react-hooks/exhaustive-deps
   const phase = JSON.stringify([timer?.phase, timer?.unit?.itemId, timer?.unit?.setNo, timer?.next?.step, timer?.next?.unit?.itemId, timer?.next?.unit?.setNo, !!timer?.ended, clock])
   const pill = 'btn btn-bar absolute bottom-3'
   const dial =
@@ -299,10 +323,12 @@ function Player(props: { steps: WorkoutItem[]; session: WorkoutSession; index: n
   const stage = (media: ReactNode) => <Stage media={media} dial={dial} start={start} chip={timer?.ended ? '0:00' : formatDuration(left)} phase={phase} />
 
   return (
-    <div className="mx-auto max-w-xl px-4 pb-48">
+    <div ref={root} className="mx-auto max-w-xl px-4 pb-48">
       <header className="pt-safe sticky top-0 z-20 -mx-4 bg-ink/80 px-4 pb-2 backdrop-blur-xl">
         <div className="flex h-14 items-center gap-2">
-          <Link to="/" className="btn btn-bar">{t('player.exit')}</Link>
+          <button className="btn btn-bar" onClick={() => goBack(root.current, () => nav('/'))}>
+            {t('player.exit')}
+          </button>
           <button className="min-w-0 flex-1 text-left" onClick={() => setOverview(true)}>
             <span className="block truncate font-semibold">{session.title}</span>
             <span className="block truncate font-mono text-xs text-dim">
@@ -382,9 +408,48 @@ function Player(props: { steps: WorkoutItem[]; session: WorkoutSession; index: n
       <Sheet open={timerSheet} onClose={() => setTimerSheet(false)} title={t('timer.title')}>
         <TimerModePicker mode={mode} onChange={setOverride} />
         <p className="meta mt-3">{t('timer.sessionOnly')}</p>
+        <AlertsSwitch on={pushOn} onChange={setPushOn} />
       </Sheet>
       <HowToSheet exerciseRef={howTo} onClose={() => setHowTo(null)} />
     </div>
+  )
+}
+
+/** Lock-screen alerts on/off, with what to do when this device can't have them yet. */
+function AlertsSwitch({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
+  const { t } = useI18n()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const state = pushState(on)
+  if (state === 'unavailable') return null
+  const toggle = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      if (state === 'on') {
+        await disablePush()
+        onChange(false)
+      } else {
+        await enablePush()
+        onChange(true)
+      }
+    } catch (e) {
+      setError(e instanceof Error && e.message === 'denied' ? t('push.blocked') : t('push.failed'))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const blocked = state === 'needs-home-screen' || state === 'denied'
+  return (
+    <section className="mt-6">
+      <h3 className="label mb-2">{t('push.title')}</h3>
+      <button role="switch" aria-checked={state === 'on'} disabled={busy || blocked} className="tile flex h-[52px] w-full items-center justify-between gap-3 px-4 text-left text-[17px] disabled:opacity-60" onClick={toggle}>
+        <span>{t('push.toggle')}</span>
+        <span className={cx('switch', state === 'on' && 'is-on')} aria-hidden />
+      </button>
+      <p className="meta mt-2">{state === 'needs-home-screen' ? t('push.needsHome') : state === 'denied' ? t('push.blocked') : t('push.hint')}</p>
+      {error && <p className="mt-1 text-[14px] text-warn">{error}</p>}
+    </section>
   )
 }
 

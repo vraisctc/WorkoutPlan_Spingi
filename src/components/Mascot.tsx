@@ -26,7 +26,7 @@ export function Mascot() {
     // fetch per clip puts the whole file in its cache, so the mascot also plays offline next time.
     if (navigator.serviceWorker?.controller && !sessionStorage.getItem('mascot-warm')) {
       sessionStorage.setItem('mascot-warm', '1')
-      for (const f of ['intro', 'idle']) fetch(`/mascot/${f}.mp4`).catch(() => {})
+      for (const f of ['intro', 'idle', 'wave']) fetch(`/mascot/${f}.mp4`).catch(() => {})
     }
     // Only on mount: later phases are driven by the clips' own events.
   }, []) // eslint-disable-line react-hooks/exhaustive-deps

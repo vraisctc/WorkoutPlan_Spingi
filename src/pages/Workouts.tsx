@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Avatar } from '../components/Avatar'
 import { Empty, ErrorNote, Page, Skeleton } from '../components/Page'
-import { Sheet } from '../components/Sheet'
+import { Sheet, useSheetValue } from '../components/Sheet'
 import { FloatingAction, ItemLine, WorkoutCard, exerciseCount, workoutMeta } from '../components/WorkoutBits'
 import { useAuth } from '../lib/auth'
 import { useWorkouts } from '../lib/hooks'
@@ -31,7 +31,9 @@ export default function Workouts() {
   const go = (next: { w?: string; tab?: Tab }) =>
     setParams({ w: next.w ?? selected?.id ?? '', ...((next.tab ?? tab) === 'details' ? { tab: 'details' } : {}) }, { replace: true })
   const [menuFor, setMenuFor] = useState<Workout | null>(null)
+  const [menuShown, menuOpen] = useSheetValue(menuFor)
   const [shareFor, setShareFor] = useState<Workout | null>(null)
+  const [shareShown, shareOpen] = useSheetValue(shareFor)
 
   const card = (w: Workout) => (
     <li key={w.id}>
@@ -76,8 +78,8 @@ export default function Workouts() {
       )}
 
       {selected && <FloatingAction to={`/train/${selected.id}`} label={t('workout.start')} disabled={!exerciseCount(selected)} />}
-      {menuFor && <ActionSheet w={menuFor} onClose={() => setMenuFor(null)} onShare={() => (setShareFor(menuFor), setMenuFor(null))} />}
-      {shareFor && <ShareSheet workout={shareFor} onClose={() => setShareFor(null)} />}
+      {menuShown && <ActionSheet w={menuShown} open={menuOpen} onClose={() => setMenuFor(null)} onShare={() => (setShareFor(menuShown), setMenuFor(null))} />}
+      {shareShown && <ShareSheet workout={shareShown} open={shareOpen} onClose={() => setShareFor(null)} />}
     </Page>
   )
 }
@@ -149,7 +151,7 @@ function Details({ w, onShare }: { w: Workout; onShare: () => void }) {
 }
 
 /** The card's ⋯ menu: Edit / Share / Duplicate / Delete, or Copy for a friend's workout. */
-function ActionSheet({ w, onClose, onShare }: { w: Workout; onClose: () => void; onShare: () => void }) {
+function ActionSheet({ w, open, onClose, onShare }: { w: Workout; open: boolean; onClose: () => void; onShare: () => void }) {
   const { t } = useI18n()
   const { cloud } = useAuth()
   const nav = useNavigate()
@@ -173,7 +175,7 @@ function ActionSheet({ w, onClose, onShare }: { w: Workout; onClose: () => void;
   })
   const item = 'flex h-[52px] w-full items-center px-1 text-left text-[17px] active:opacity-70'
   return (
-    <Sheet open onClose={onClose} title={w.title || t('workout.untitled')}>
+    <Sheet open={open} onClose={onClose} title={w.title || t('workout.untitled')}>
       <div className="flex flex-col">
         {w.sharedWithMe ? (
           <button className={item} onClick={() => copy.mutate()} disabled={copy.isPending}>

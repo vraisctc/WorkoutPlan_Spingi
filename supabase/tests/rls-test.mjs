@@ -1,6 +1,6 @@
 import { PGlite } from '@electric-sql/pglite'
 // Runs the migrations in an in-memory Postgres (PGlite) with stubbed Supabase auth/storage
-// schemas: 001 -> 002 -> v1 seed -> 003 -> 002 -> v2 checks + friendships seed -> 004 -> 002 -> 005 -> 002.
+// schemas: 001 -> 002 -> v1 seed -> 003 -> 002 -> v2 checks + friendships seed -> 004 -> 002 -> 005 -> 002 -> 006 -> 002.
 // Checks each data migration and the row-level security rules as followers, people they
 // follow, strangers and a signed-out visitor.
 // Usage: npm run test:rls
@@ -334,5 +334,44 @@ check('owner can insert with timer', (await rows(ALICE, `insert into workouts (t
 const shareTok = (await asAdmin(`select share_token from workouts where id='${PPL}'`)).rows[0]?.share_token
 check('share link returns timer', !!shareTok && (await rows(CAROL, `select timer from get_shared_workout('${shareTok}')`))[0]?.timer === 'auto')
 check('anon denied workouts (v5)', await throws(() => asAnon(`select timer from workouts`)))
+
+// ───────── v6: lock-screen timer alerts (006) ─────────
+// pg_net stub: records what dispatch_push_alarms would post.
+await db.exec(`reset role; create schema net; create table net.calls (url text, body jsonb, headers jsonb);
+  create function net.http_post(url text, body jsonb, headers jsonb, timeout_milliseconds int) returns bigint language sql as $$ insert into net.calls values (url, body, headers); select 1::bigint $$;`)
+await db.exec(sql('006_push.sql'))
+const after006 = await privileges()
+check('006 re-runs (idempotent)', !(await throws(() => db.exec(sql('006_push.sql')))) && (await privileges()) === after006)
+check('002 re-runs after 006 (no change)', !(await throws(() => db.exec(sql('002_grants.sql')))) && (await privileges()) === after006)
+const EP = 'https://web.push.apple.com/abc'
+await as(ALICE, `select save_push_subscription('${EP}', 'key', 'auth')`)
+check('device saved for its user', (await rows(ALICE, `select user_id from push_subscriptions`))[0]?.user_id === ALICE)
+check('others cannot see my devices', (await rows(BOB, `select 1 from push_subscriptions`)).length === 0)
+check('cannot add a device for someone else', await throws(() => as(BOB, `insert into push_subscriptions (endpoint, user_id, p256dh, auth) values ('https://x/1', '${ALICE}', 'k', 'a')`)))
+check('device rejects non-https endpoints', await throws(() => as(ALICE, `select save_push_subscription('http://evil/1', 'k', 'a')`)))
+await as(BOB, `select save_push_subscription('${EP}', 'key2', 'auth2')`)
+check('a device moves to whoever signs in on it', (await asAdmin(`select user_id from push_subscriptions where endpoint='${EP}'`)).rows[0]?.user_id === BOB)
+await as(ALICE, `select save_push_subscription('${EP}', 'key', 'auth')`)
+check('owner sets an alarm (upsert)', (await rows(ALICE, `insert into push_alarms (fire_at, title, body) values (now() + interval '1 hour', 'Rest over', 'Next: Squat') on conflict (user_id) do update set fire_at = excluded.fire_at returning user_id`))[0]?.user_id === ALICE)
+check('one alarm per user (upsert replaces)', (await rows(ALICE, `insert into push_alarms (fire_at, title) values (now() - interval '1 second', 'Rest over') on conflict (user_id) do update set fire_at = excluded.fire_at, title = excluded.title returning 1`)).length === 1 && (await rows(ALICE, `select 1 from push_alarms`)).length === 1)
+check('others cannot see or clear my alarm', (await rows(BOB, `select 1 from push_alarms`)).length === 0 && (await rows(BOB, `delete from push_alarms returning 1`)).length === 0)
+check('cannot set an alarm for someone else', await throws(() => as(BOB, `insert into push_alarms (user_id, fire_at, title) values ('${ALICE}', now(), 'x')`)))
+check('signed-in users cannot dispatch', await throws(() => as(ALICE, `select dispatch_push_alarms()`)))
+check('signed-in users cannot read the sender config', await throws(() => as(ALICE, `select * from private.push_config`)))
+check('dispatch without config sends nothing', (await asAdmin(`select dispatch_push_alarms() n`)).rows[0].n === 0 && (await asAdmin(`select count(*)::int n from push_alarms`)).rows[0].n === 1)
+const SECRET = 'x'.repeat(40)
+await asAdmin(`insert into private.push_config (url, secret) values ('https://spingi.example/api/push', '${SECRET}')`)
+await as(CAROL, `insert into push_alarms (fire_at, title) values (now() + interval '1 hour', 'Later')`)
+check('dispatch sends due alarms only', (await asAdmin(`select dispatch_push_alarms() n`)).rows[0].n === 1)
+const call = (await asAdmin(`select url, body, headers from net.calls`)).rows
+check('dispatch posts to the sender with the secret', call.length === 1 && call[0].url === 'https://spingi.example/api/push' && call[0].headers['x-push-secret'] === SECRET)
+check('dispatch payload has the device and text', same(call[0]?.body.messages, [{ endpoint: EP, p256dh: 'key', auth: 'auth', title: 'Rest over', body: 'Next: Squat' }]))
+check('sent alarm is removed, future one kept', (await asAdmin(`select user_id from push_alarms`)).rows.map((r) => r.user_id).join() === CAROL)
+check('nothing due, nothing posted', (await asAdmin(`select dispatch_push_alarms() n`)).rows[0].n === 0 && (await asAdmin(`select count(*)::int n from net.calls`)).rows[0].n === 1)
+check('drop devices needs the secret', await throws(() => asAnon(`select drop_push_subscriptions('wrong', array['${EP}'])`)))
+check('sender drops dead devices with the secret', (await asAnon(`select drop_push_subscriptions('${SECRET}', array['${EP}']) n`)).rows[0].n === 1)
+for (const t of ['push_subscriptions', 'push_alarms']) check(`anon denied table ${t}`, await throws(() => asAnon(`select 1 from ${t}`)))
+check('anon cannot save a device', await throws(() => asAnon(`select save_push_subscription('https://x/2', 'k', 'a')`)))
+check('anon cannot dispatch', await throws(() => asAnon(`select dispatch_push_alarms()`)))
 
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED'); process.exit(fails ? 1 : 0)

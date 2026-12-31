@@ -80,15 +80,28 @@ export default function Profile() {
       </div>
 
       <h2 className="label mt-8 mb-2">{t('profile.credits')}</h2>
-      <p className="mb-2 text-[15px] font-semibold text-chalk">{t('profile.creator')}</p>
-      <ul className="flex flex-col gap-1.5 text-[13px] text-faint">
-        {credits.map((c) => (
-          <li key={c}>{c}</li>
-        ))}
-        <li>{t('profile.creditsIt')}</li>
-        <li>{t('profile.inspired')}</li>
-      </ul>
+      <p className="text-[15px] font-semibold text-chalk">{t('profile.creator')}</p>
+      <Credits lines={[...credits, t('profile.creditsIt'), t('profile.inspired')]} />
     </Page>
+  )
+}
+
+/** The data and inspiration credits, folded under a "More…" button. */
+function Credits({ lines }: { lines: string[] }) {
+  const { t } = useI18n()
+  const [open, setOpen] = useState(false)
+  if (!open)
+    return (
+      <button className="btn btn-ghost btn-sm -ml-3 mt-1 text-dim" aria-expanded={false} onClick={() => setOpen(true)}>
+        {t('profile.more')}
+      </button>
+    )
+  return (
+    <ul className="appear mt-2 flex flex-col gap-1.5 text-[13px] text-faint">
+      {lines.map((c) => (
+        <li key={c}>{c}</li>
+      ))}
+    </ul>
   )
 }
 

@@ -49,3 +49,6 @@ venv/
 
 # --- TypeScript ---
 *.tsbuildinfo
+
+# Filled-in SQL with secrets (e.g. supabase/push-setup.local.sql)
+*.local.sql

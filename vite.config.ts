@@ -35,7 +35,9 @@ export default defineConfig({
         globIgnores: ['thumbs/**'],
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/(data|thumbs|brand|icons|mascot)\//],
+        navigateFallbackDenylist: [/^\/(data|thumbs|brand|icons|mascot|api)\//],
+        // Lock-screen timer alerts: shows the notifications pushed by api/push.ts.
+        importScripts: ['push-sw.js'],
         runtimeCaching: [
           {
             // Home mascot clips: Safari plays video with range requests, so they are cached on first view
@@ -45,7 +47,7 @@ export default defineConfig({
             options: {
               cacheName: 'mascot',
               rangeRequests: true,
-              expiration: { maxEntries: 4 },
+              expiration: { maxEntries: 6 },
               cacheableResponse: { statuses: [200] },
             },
           },

@@ -20,7 +20,8 @@ With no Supabase keys, the app runs in **on-device mode**: the library, workouts
    3. `003_workouts_friends.sql`
    4. `004_follows.sql`
    5. `005_workout_timer.sql`
-   6. `002_grants.sql` again
+   6. `006_push.sql`
+   7. `002_grants.sql` again
 3. Authentication → Sign In / Providers → **Email**: keep it enabled and turn **Confirm email** off, then save.
    The app signs in with email + password and sends no emails. On iPhone an email link opens Safari, and a Safari login doesn't carry over to the Home Screen app.
 4. Copy `.env.example` to `.env.local` and fill in the Project URL and anon key (Project Settings → API).
@@ -41,6 +42,13 @@ With no Supabase keys, the app runs in **on-device mode**: the library, workouts
 **Upgrading from v4 (per-workout timer):**
 1. Run `005_workout_timer.sql`, then `002_grants.sql`, **before** deploying the new app (the app saves the new `timer` column, so saving fails until it exists).
 2. 005 adds `workouts.timer` (`off`, `auto` or `wait`; existing workouts get `off`). It is safe to run more than once.
+
+**Lock-screen timer alerts (Web Push):** a locked iPhone doesn't run the app's timer, so the alert at the end of a rest comes from the server. Live Activities (Dynamic Island) need an App Store app, so SPINGI uses ordinary notifications. One-time setup:
+1. Run `006_push.sql`, then `002_grants.sql`.
+2. Make a key pair and a secret: `npx web-push generate-vapid-keys` (put the public key in `src/lib/push.ts` and `api/push.ts`), and any random string of 32+ characters as the secret.
+3. Vercel → Settings → Environment Variables: `VAPID_PRIVATE_KEY` and `PUSH_SECRET`, then redeploy. `api/push.ts` is the sender (`POST /api/push`).
+4. Fill in the URL and secret in a copy of `supabase/push-setup.sql` (name it `*.local.sql`, which git ignores) and run it: it turns on `pg_cron` and `pg_net` and checks for due alerts every 5 seconds.
+5. On the iPhone: open SPINGI from the Home Screen, start a workout, timer button → **Alert me when time is up**.
 
 There is no "forgot password" flow yet. It needs email sending, which on Supabase means setting up your own SMTP first.
 
@@ -124,7 +132,7 @@ npm run test:rls
   - Italian text: every key is present, placeholders and plurals match
   - Italian steps: every English step has a translation
   - circuits (resume position, rounds) and the timer flow (what comes next, which rest)
-- **`npm run test:rls`** runs 001 → 002 → v1 seed data → 003 → 002 → 004 → 002 → 005 → 002 in an in-memory Postgres. It then checks both conversions and every access rule (followers vs strangers, follow back, sharing only to followers, unfollow and remove, profile pictures, share links, anonymous access).
+- **`npm run test:rls`** runs 001 → 002 → v1 seed data → 003 → 002 → 004 → 002 → 005 → 002 → 006 → 002 in an in-memory Postgres. It then checks both conversions and every access rule (followers vs strangers, follow back, sharing only to followers, unfollow and remove, profile pictures, share links, anonymous access).
 
 ## Layout
 

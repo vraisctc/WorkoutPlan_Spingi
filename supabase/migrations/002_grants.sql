@@ -2,7 +2,7 @@
 -- them automatically on new tables. Row level security (001_init.sql, 003_workouts_friends.sql,
 -- 004_follows.sql) still decides which rows each user can see or change. Signed-out visitors
 -- (anon) get no table access. Safe to run more than once, on any schema version (after 001,
--- 003 or 004): it grants on whichever version it finds. Run it again after each migration.
+-- 003, 004 or 006): it grants on whichever version it finds. Run it again after each migration.
 
 grant usage on schema public to authenticated;
 
@@ -93,5 +93,15 @@ begin
       public.i_follow(uuid),
       public.follows_me(uuid)
     from anon, public;
+  end if;
+
+  -- v6: lock-screen timer alerts (after 006).
+  if to_regclass('public.push_alarms') is not null then
+    grant select, insert, update, delete on public.push_subscriptions, public.push_alarms to authenticated;
+    revoke all on public.push_subscriptions, public.push_alarms from anon;
+    grant execute on function public.save_push_subscription(text, text, text) to authenticated;
+    revoke execute on function public.save_push_subscription(text, text, text) from anon, public;
+    revoke execute on function public.dispatch_push_alarms() from anon, authenticated, public;
+    grant execute on function public.drop_push_subscriptions(text, text[]) to anon, authenticated;
   end if;
 end $$;

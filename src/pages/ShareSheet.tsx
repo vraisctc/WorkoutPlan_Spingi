@@ -22,7 +22,7 @@ export async function shareOrCopy(url: string, title: string): Promise<'shared' 
 }
 
 /** Share a saved workout with your followers, or send a copy link. */
-export function ShareSheet({ workout, onClose }: { workout: Workout; onClose: () => void }) {
+export function ShareSheet({ workout, open = true, onClose }: { workout: Workout; open?: boolean; onClose: () => void }) {
   const { t } = useI18n()
   const qc = useQueryClient()
   const people = useQuery({ queryKey: ['people'], queryFn: listPeople })
@@ -44,7 +44,7 @@ export function ShareSheet({ workout, onClose }: { workout: Workout; onClose: ()
   })
 
   return (
-    <Sheet open onClose={onClose} title={t('share.title', { title: workout.title })}>
+    <Sheet open={open} onClose={onClose} title={t('share.title', { title: workout.title })}>
       <h3 className="label mt-1">{t('share.followers')}</h3>
       <p className="mt-1 text-[15px] text-dim">{t('share.followersBody')}</p>
       <ul className="mt-2">

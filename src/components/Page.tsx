@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { cameBack, goBack } from '../lib/back'
 import { useT } from '../lib/i18n'
 
 /**
@@ -29,12 +30,14 @@ export function Page({
 }) {
   const nav = useNavigate()
   const t = useT()
+  const root = useRef<HTMLDivElement>(null)
+  const [backIn] = useState(cameBack)
   return (
-    <div className="page-in mx-auto min-h-dvh max-w-xl px-4 pb-[calc(var(--nav-h)+env(safe-area-inset-bottom)+48px)]">
+    <div ref={root} className={`${backIn ? 'page-back-in' : 'page-in'} mx-auto min-h-dvh max-w-xl px-4 pb-[calc(var(--nav-h)+env(safe-area-inset-bottom)+48px)]`}>
       <header className="pt-safe sticky top-0 z-20 -mx-4 bg-ink/80 px-4 backdrop-blur-xl">
         <div className="flex h-14 items-center gap-2">
           {back ? (
-            <button className="btn btn-bar" onClick={() => (history.length > 1 ? nav(-1) : nav('/'))}>
+            <button className="btn btn-bar" onClick={() => goBack(root.current, () => (history.length > 1 ? nav(-1) : nav('/')))}>
               ‹ {t('back')}
             </button>
           ) : (

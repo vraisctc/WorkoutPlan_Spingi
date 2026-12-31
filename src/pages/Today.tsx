@@ -4,6 +4,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { InstallTile } from '../components/InstallTile'
 import { Mascot } from '../components/Mascot'
 import { Empty, ErrorNote, Page, Skeleton } from '../components/Page'
+import { WorkoutDone } from '../components/WorkoutDone'
 import { FloatingAction, WorkoutCard } from '../components/WorkoutBits'
 import { db } from '../lib/db'
 import { useWorkouts } from '../lib/hooks'
@@ -16,9 +17,8 @@ export default function Today() {
   const nav = useNavigate()
   const active = useLiveQuery(() => db.active.get('active'))
   const recent = useLiveQuery(() => db.sessions.orderBy('startedAt').reverse().limit(8).toArray()) ?? []
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
   const justDone = params.get('done')
-  const finishedSets = useLiveQuery(() => (justDone ? db.logs.where('sessionId').equals(justDone).count() : 0), [justDone])
   const wd = isoWeekday()
   const list = workouts.data ?? []
   const today = list.filter((w) => w.weekdays.includes(wd) && w.items.length)
@@ -34,14 +34,9 @@ export default function Today() {
       lead={<img src="/brand/wordmark.webp" alt="SPINGI" width={76} height={24} className="h-6 w-auto mix-blend-screen" />}
       before={<Mascot />}
     >
+      {justDone && <WorkoutDone sessionId={justDone} onClose={() => setParams({}, { replace: true })} />}
       <InstallTile />
       <ErrorNote error={workouts.error} />
-      {justDone && (
-        <div className="glass mb-3 px-4 py-3">
-          <p className="display brand-text text-[24px]">{t('today.done')}</p>
-          <p className="meta">{t('today.doneBody', { n: finishedSets ?? 0 })}</p>
-        </div>
-      )}
       {resume && (
         <div className="mb-6">
           <WorkoutCard

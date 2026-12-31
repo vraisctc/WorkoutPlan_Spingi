@@ -2,14 +2,15 @@ import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, us
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ExerciseList } from '../components/ExerciseList'
 import { ExerciseMedia } from '../components/ExerciseMedia'
 import { Empty, ErrorNote, Page, Skeleton } from '../components/Page'
-import { Sheet } from '../components/Sheet'
+import { Sheet, useSheetValue } from '../components/Sheet'
 import { circuitDose, prescription, workoutMeta } from '../components/WorkoutBits'
 import { useAuth } from '../lib/auth'
+import { goBack } from '../lib/back'
 import { useDefaultRest, useExercises, useUnit } from '../lib/hooks'
 import { useI18n } from '../lib/i18n'
 import { deleteWorkout, draftWorkout, getWorkout, saveWorkout } from '../lib/repo'
@@ -58,8 +59,10 @@ function Editor({ initial, isNew }: { initial: Workout; isNew: boolean }) {
   // Exercise picker: add exercises, build a new circuit (ordered multi-select), or add to a circuit.
   const [picker, setPicker] = useState<null | { mode: 'add' } | { mode: 'circuit'; sel: string[] } | { mode: 'into'; circuit: string }>(null)
   const [share, setShare] = useState(false)
+  const root = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState<string | null>(null)
   const dirty = !saved || !same(saved, w)
+  const [shareShown, shareOpen] = useSheetValue(share ? saved : null)
   const canSave = dirty && w.title.trim().length > 0
 
   // Warn before closing the tab/app with unsaved edits.
@@ -90,7 +93,7 @@ function Editor({ initial, isNew }: { initial: Workout; isNew: boolean }) {
 
   const leave = () => {
     if (dirty && (saved || w.items.length || w.title) && !confirm(t('editor.discard'))) return
-    nav(saved ? `/workouts?w=${saved.id}` : '/workouts')
+    goBack(root.current, () => nav(saved ? `/workouts?w=${saved.id}` : '/workouts'))
   }
   const addItem = (item: Partial<WorkoutItem> & Pick<WorkoutItem, 'kind'>) =>
     setW((cur) => ({ ...cur, items: [...cur.items, { id: uid(), exerciseRef: '', sets: 3, reps: '10', restSec: defaultRest, ...item }] }))
@@ -128,7 +131,7 @@ function Editor({ initial, isNew }: { initial: Workout; isNew: boolean }) {
   let n = 0
 
   return (
-    <div className="page-in mx-auto min-h-dvh max-w-xl px-4 pb-16">
+    <div ref={root} className="page-in mx-auto min-h-dvh max-w-xl px-4 pb-16">
       <header className="pt-safe sticky top-0 z-20 -mx-4 bg-ink/80 px-4 backdrop-blur-xl">
         <div className="flex h-14 items-center gap-2">
           <button className="btn btn-bar" onClick={leave}>
@@ -257,7 +260,7 @@ function Editor({ initial, isNew }: { initial: Workout; isNew: boolean }) {
           </div>
         )}
       </Sheet>
-      {share && saved && <ShareSheet workout={saved} onClose={() => setShare(false)} />}
+      {shareShown && <ShareSheet workout={shareShown} open={shareOpen} onClose={() => setShare(false)} />}
     </div>
   )
 }
