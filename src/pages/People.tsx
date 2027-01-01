@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { NavLink, useParams } from 'react-router-dom'
 import { Avatar } from '../components/Avatar'
+import { PanelLink } from '../components/PanelLink'
 import { Empty, ErrorNote, Page, Skeleton } from '../components/Page'
 import { useI18n } from '../lib/i18n'
 import { followBack, listPeople, removeFollower, unfollow } from '../lib/repo'
@@ -52,13 +53,16 @@ export default function People() {
         <ul className="flex flex-col gap-2">
           {list.map((p) => (
             <li key={p.id} className="glass flex h-[68px] items-center gap-3 pr-2 pl-3">
-              <Avatar name={name(p)} url={p.avatarUrl} size={44} />
-              <div className="min-w-0 flex-1">
-                <p className="truncate font-semibold">{name(p)}</p>
-                <p className="meta truncate">
-                  {p.iFollow && p.followsMe ? t('people.mutual') : p.followsMe ? t('people.followsYou') : t('people.youFollow')}
-                </p>
-              </div>
+              {/* Opens their profile (/u/:id), in their theme. */}
+              <PanelLink to={`/u/${p.id}`} className="flex h-full min-w-0 flex-1 items-center gap-3 active:opacity-75">
+                <Avatar name={name(p)} url={p.avatarUrl} size={44} />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-semibold">{name(p)}</p>
+                  <p className="meta truncate">
+                    {p.iFollow && p.followsMe ? t('people.mutual') : p.followsMe ? t('people.followsYou') : t('people.youFollow')}
+                  </p>
+                </div>
+              </PanelLink>
               {which === 'followers' && !p.iFollow && (
                 <button className="btn btn-primary btn-sm" disabled={act.isPending} onClick={() => act.mutate({ kind: 'back', id: p.id })}>
                   {t('people.followBack')}

@@ -2,7 +2,8 @@ import type { Session } from '@supabase/supabase-js'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { db } from './db'
-import { getProfile, pullHistory, syncNow } from './repo'
+import { prefetchTheme } from '../profile-themes/assets'
+import { THEME_KEY, getProfile, pullHistory, syncNow } from './repo'
 import { supabase } from './supabase'
 import type { Profile } from './types'
 
@@ -31,6 +32,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (event === 'SIGNED_OUT') {
         // Another person may sign in on this phone next: drop the cached data.
         void Promise.all([db.workouts.clear(), db.customExercises.clear(), db.sessions.clear(), db.logs.clear(), db.active.clear()])
+        localStorage.removeItem(THEME_KEY)
         qc.clear()
       } else if (event === 'SIGNED_IN') {
         qc.invalidateQueries()
@@ -53,6 +55,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [session])
 
   const profile = useQuery({ queryKey: ['profile', session?.user.id], queryFn: getProfile, enabled: !!session || !supabase })
+  // Your own profile theme loads while the phone is idle, so Profile opens themed at once.
+  const theme = profile.data?.theme
+  useEffect(() => prefetchTheme(theme), [theme])
 
   const value: AuthState = { cloud: !!supabase, ready, session, profile: profile.data ?? null }
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>

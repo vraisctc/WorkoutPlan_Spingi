@@ -30,12 +30,13 @@ export default defineConfig({
         ],
       },
       workbox: {
-        // Thumbnails (~1,900 files) are cached as you browse, not precached.
+        // Thumbnails (~1,900 files) are cached as you browse, not precached. So are profile theme
+        // assets (fonts, textures): they load only for someone who uses or views that theme.
         globPatterns: ['**/*.{js,css,html,woff2}', 'icons/*.png', 'brand/*.webp', 'mascot/*.webp', 'data/*.json'],
-        globIgnores: ['thumbs/**'],
+        globIgnores: ['thumbs/**', 'themes/**'],
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/(data|thumbs|brand|icons|mascot|api)\//],
+        navigateFallbackDenylist: [/^\/(data|thumbs|brand|icons|mascot|themes|api)\//],
         // Lock-screen timer alerts: shows the notifications pushed by api/push.ts.
         importScripts: ['push-sw.js'],
         runtimeCaching: [
@@ -48,6 +49,16 @@ export default defineConfig({
               cacheName: 'mascot',
               rangeRequests: true,
               expiration: { maxEntries: 6 },
+              cacheableResponse: { statuses: [200] },
+            },
+          },
+          {
+            // Profile theme fonts and textures (public/themes/<id>/): cached the first time a theme is shown.
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith('/themes/'),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'profile-themes',
+              expiration: { maxEntries: 60, maxAgeSeconds: 60 * 60 * 24 * 180 },
               cacheableResponse: { statuses: [200] },
             },
           },

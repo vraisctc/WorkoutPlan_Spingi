@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="180" height="120" viewBox="0 0 180 120">
+  <defs>
+    <path id="s" d="M0-10C1-3 3-1 10 0 3 1 1 3 0 10-1 3-3 1-10 0-3-1-1-3 0-10z"/>
+    <path id="h" d="M0 4C-6-1-9-4-9-7a4.5 4.5 0 0 1 9-1 4.5 4.5 0 0 1 9 1c0 3-3 6-9 11z"/>
+  </defs>
+  <use href="#s" transform="translate(150 24) scale(1.3)" fill="#ffffff"/>
+  <use href="#s" transform="translate(118 62) scale(.7)" fill="#e8337f"/>
+  <use href="#s" transform="translate(168 86) scale(.55)" fill="#ffffff"/>
+  <use href="#s" transform="translate(84 18) scale(.5)" fill="#c2185b"/>
+  <use href="#h" transform="translate(134 96) rotate(-12) scale(1.1)" fill="#e8337f"/>
+  <use href="#h" transform="translate(98 44) rotate(10) scale(.7)" fill="#ffffff"/>
+  <use href="#h" transform="translate(164 52) rotate(14) scale(.6)" fill="#b0124f"/>
+</svg>

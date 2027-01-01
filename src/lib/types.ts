@@ -92,6 +92,18 @@ export interface Profile {
   id: string
   displayName: string
   avatarUrl?: string | null
+  /** Profile theme id (see src/profile-themes); null = Clean Minimal. */
+  theme?: string | null
+  /** Accent id within the theme; null = the theme's default. */
+  themeAccent?: string | null
+}
+
+/** Someone else's profile as /u/:id shows it (get_public_profile, 008_profile_theme.sql). */
+export interface PublicProfile extends Profile {
+  following: number
+  followers: number
+  /** Null unless you follow them (their workouts are for their followers only). */
+  workoutsDone: number | null
 }
 
 /** Someone you follow or who follows you. */

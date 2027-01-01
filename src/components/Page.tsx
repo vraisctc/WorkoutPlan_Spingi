@@ -18,6 +18,7 @@ export function Page({
   compact,
   lead,
   before,
+  titleClassName = 'display',
 }: {
   title: ReactNode
   back?: boolean
@@ -31,6 +32,8 @@ export function Page({
   children: ReactNode
   /** Title in the top bar instead of the large heading (detail screens). */
   compact?: boolean
+  /** Type of the large heading (profile themes replace the base display face). */
+  titleClassName?: string
 }) {
   const { back: goBack } = usePanelNav()
   const t = useT()
@@ -53,15 +56,15 @@ export function Page({
         </div>
       </header>
       {before}
-      {!compact && <h1 className="display mt-2 mb-4 truncate text-[34px]">{title}</h1>}
+      {!compact && <h1 className={`${titleClassName} mt-2 mb-4 truncate text-[34px]`}>{title}</h1>}
       {children}
     </div>
   )
 }
 
-export function Empty({ title, children }: { title: string; children?: ReactNode }) {
+export function Empty({ title, children, className = 'glass' }: { title: string; children?: ReactNode; className?: string }) {
   return (
-    <div className="glass px-4 py-7 text-center">
+    <div className={`${className} px-4 py-7 text-center`}>
       <p className="text-lg font-semibold">{title}</p>
       {children && <div className="mt-2 text-dim">{children}</div>}
     </div>
@@ -78,11 +81,11 @@ export function ErrorNote({ error }: { error: unknown }) {
 }
 
 /** Placeholder rows while the first load runs, sized like the real content so nothing jumps. */
-export function Skeleton({ rows = 3, height = 84 }: { rows?: number; height?: number }) {
+export function Skeleton({ rows = 3, height = 84, className = 'glass' }: { rows?: number; height?: number; className?: string }) {
   return (
     <div className="flex flex-col gap-2" aria-hidden>
       {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className="glass animate-pulse opacity-60" style={{ height }} />
+        <div key={i} className={`${className} animate-pulse opacity-60`} style={{ height }} />
       ))}
     </div>
   )

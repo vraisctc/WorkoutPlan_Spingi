@@ -618,3 +618,221 @@ html[data-panel='back']::view-transition-new(root) {
 .wheel-row {
   scroll-snap-align: center;
 }
+
+/* ───────── Profile themes (Profile, History, /u/:id only) ─────────
+   ProfileThemeProvider writes a theme as --pt-* custom properties and [data-pt-*] style picks on a
+   wrapper. Only elements with a .pth-* class take the theme: the top bar, sheets, error notes and
+   the nav inside or around it stay base SPINGI. Under Clean Minimal these resolve to the base look.
+   Kept outside the layers on purpose, so they win over utilities on the same element. */
+.pth-bg {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-color: var(--pt-bg);
+  background-image: linear-gradient(var(--pt-overlay), var(--pt-overlay)), var(--pt-texture);
+  background-size: auto, var(--pt-texture-size);
+  background-position: center;
+}
+/* Light themes: the base nav and the iPhone home indicator keep a dark backing. */
+[data-pt-mode='light'] > .pth-bg::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: calc(var(--nav-h) + max(env(safe-area-inset-bottom), 12px) + 36px);
+  background: linear-gradient(to bottom, rgba(7, 8, 12, 0), rgba(7, 8, 12, 0.88) 38%, rgba(7, 8, 12, 0.94));
+}
+.pth-preview {
+  background-color: var(--pt-bg);
+  background-image: linear-gradient(var(--pt-overlay), var(--pt-overlay)), var(--pt-texture);
+  background-size: auto, var(--pt-texture-size);
+  background-position: center;
+}
+.pth-preview[data-pt='clean'] {
+  background:
+    radial-gradient(120% 90% at 100% 0%, rgba(61, 107, 255, 0.2), transparent 60%),
+    radial-gradient(100% 80% at 0% 100%, rgba(255, 59, 78, 0.16), transparent 60%),
+    var(--color-ink);
+}
+
+.pth-text {
+  color: var(--pt-text);
+}
+.pth-dim {
+  color: var(--pt-text-dim);
+}
+.pth-display {
+  font-family: var(--pt-display-font);
+  font-weight: var(--pt-display-weight);
+  font-style: var(--pt-display-style);
+  text-transform: var(--pt-display-transform);
+  letter-spacing: var(--pt-display-spacing);
+  line-height: 1;
+}
+.pth-label {
+  font-family: var(--pt-label-font);
+  font-size: 13.5px;
+  font-weight: var(--pt-label-weight);
+  font-style: var(--pt-label-style);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--pt-label-spacing);
+  text-transform: var(--pt-label-transform);
+  color: var(--pt-text-dim);
+}
+.pth-meta {
+  font-family: var(--pt-label-font);
+  font-size: 15px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  color: var(--pt-text-dim);
+}
+[data-pt='gymgirl'] .pth-meta {
+  font-weight: 600;
+}
+.pth-number {
+  color: var(--pt-highlight);
+}
+
+/* Cards (follow link, history lists, recent workouts) */
+.pth-card {
+  background: var(--pt-surface-fill);
+  -webkit-backdrop-filter: var(--pt-blur);
+  backdrop-filter: var(--pt-blur);
+  box-shadow: var(--pt-shadow);
+  border-radius: var(--pt-radius);
+}
+/* Thick rules instead of cards */
+[data-pt-tile='rule'] .pth-card {
+  box-shadow: none;
+  border-top: var(--pt-border) solid var(--pt-text);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+/* Stat tiles */
+.pth-stat {
+  background: var(--pt-surface-fill);
+  -webkit-backdrop-filter: var(--pt-blur);
+  backdrop-filter: var(--pt-blur);
+  box-shadow: var(--pt-shadow);
+  border-radius: var(--pt-radius);
+}
+[data-pt-tile='rule'] .pth-stat {
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+  border-top: calc(var(--pt-border) * 2) solid var(--pt-accent);
+  padding-left: 2px;
+}
+[data-pt-tile='pill'] .pth-stat {
+  border-radius: 999px;
+  align-items: center;
+  text-align: center;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    var(--pt-shadow);
+}
+
+/* Section titles */
+.pth-section {
+  font-family: var(--pt-label-font);
+  font-size: 13.5px;
+  font-weight: var(--pt-label-weight);
+  letter-spacing: var(--pt-label-spacing);
+  text-transform: var(--pt-label-transform);
+  color: var(--pt-text-dim);
+}
+[data-pt-section='bar'] .pth-section {
+  color: var(--pt-text);
+  border-left: calc(var(--pt-border) * 2) solid var(--pt-accent);
+  padding-left: 8px;
+  line-height: 1.1;
+}
+[data-pt-section='pill'] .pth-section {
+  display: inline-block;
+  color: var(--pt-text);
+  background: var(--pt-surface);
+  border-radius: 999px;
+  padding: 3px 12px;
+  font-size: 14px;
+}
+
+/* Avatar frame: rings drawn with box-shadow, so the layout never moves. */
+[data-pt-frame='square'] .pth-avatar,
+[data-pt-frame='square'] .pth-avatar > * {
+  border-radius: 0;
+}
+[data-pt-frame='square'] .pth-avatar > :first-child {
+  box-shadow:
+    0 0 0 var(--pt-border) var(--pt-accent),
+    6px 6px 0 var(--pt-border) rgba(0, 0, 0, 0.9);
+}
+[data-pt-frame='glossy'] .pth-avatar > :first-child {
+  box-shadow:
+    0 0 0 3px #fff,
+    0 0 0 6px var(--pt-accent),
+    0 0 0 7px rgba(255, 255, 255, 0.55),
+    0 10px 22px rgba(176, 18, 79, 0.3);
+}
+.pth-avatar-initials {
+  background: var(--pt-surface);
+  color: var(--pt-text);
+}
+[data-pt='clean'] .pth-avatar-initials {
+  background: rgba(255, 255, 255, 0.12);
+}
+.pth-badge {
+  background: #2a2d38;
+  color: var(--color-chalk);
+}
+[data-pt='iron'] .pth-badge,
+[data-pt='gymgirl'] .pth-badge {
+  background: var(--pt-accent-fill);
+  color: var(--pt-on-accent);
+}
+[data-pt-frame='square'] .pth-badge {
+  border-radius: 0;
+}
+
+/* Header banner (decorative strip above the header) */
+.pth-banner {
+  height: var(--pt-banner-h);
+  margin-bottom: 12px;
+  background: var(--pt-banner) var(--pt-banner-repeat) var(--pt-banner-pos);
+  background-size: auto 100%;
+}
+[data-pt='iron'] .pth-banner {
+  margin-inline: -16px;
+}
+[data-pt-header='rule'] .pth-header {
+  border-bottom: var(--pt-border) solid var(--pt-accent);
+  padding-bottom: 14px;
+}
+
+/* Buttons: same size as .btn (use with it), themed fill and type. */
+.pth-btn {
+  background: var(--pt-button);
+  color: var(--pt-text);
+  box-shadow: var(--pt-shadow);
+}
+[data-pt='clean'] .pth-btn {
+  box-shadow: none;
+}
+[data-pt-tile='rule'] .pth-btn {
+  border-radius: 0;
+  border: var(--pt-border) solid var(--pt-text);
+  box-shadow: none;
+  font-family: var(--pt-label-font);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  font-size: 17px;
+}
+.pth-btn-accent {
+  background: var(--pt-accent-fill);
+  color: var(--pt-on-accent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+[data-pt-tile='rule'] .pth-btn-accent {
+  border-radius: 0;
+  box-shadow: none;
+}

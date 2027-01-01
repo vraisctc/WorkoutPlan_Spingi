@@ -22,7 +22,8 @@ With no Supabase keys, the app runs in **on-device mode**: the library, workouts
    5. `005_workout_timer.sql`
    6. `006_push.sql`
    7. `007_delete_account.sql`
-   8. `002_grants.sql` again
+   8. `008_profile_theme.sql`
+   9. `002_grants.sql` again
 3. Authentication → Sign In / Providers → **Email**: keep it enabled and turn **Confirm email** off, then save.
    The app signs in with email + password and sends no emails. On iPhone an email link opens Safari, and a Safari login doesn't carry over to the Home Screen app.
 4. Copy `.env.example` to `.env.local` and fill in the Project URL and anon key (Project Settings → API).
@@ -51,7 +52,9 @@ With no Supabase keys, the app runs in **on-device mode**: the library, workouts
 4. Fill in the URL and secret in a copy of `supabase/push-setup.sql` (name it `*.local.sql`, which git ignores) and run it: it turns on `pg_cron` and `pg_net` and checks for due alerts every 5 seconds.
 5. On the iPhone: open SPINGI from the Home Screen, start a workout, timer button → **Alert me when time is up**.
 
-**Delete account (v7):** run `007_delete_account.sql`, then `002_grants.sql`, **before** deploying the app that has the button. Profile → **Delete account** removes the user's files (photo, exercise videos), then calls `delete_my_account()`, which deletes their login; their profile, workouts, history, follows and devices go with it (`on delete cascade`). Copies friends made of their workouts stay. 007 also lets people list their own exercise videos, so the app can remove them. On-device mode has **Erase data on this device** instead.
+**Delete account (v7):** run `007_delete_account.sql`, then `002_grants.sql`, **before** deploying the app that has the button. Profile → ⚙ Settings → **Delete account** removes the user's files (photo, exercise videos), then calls `delete_my_account()`, which deletes their login; their profile, workouts, history, follows and devices go with it (`on delete cascade`). Copies friends made of their workouts stay. 007 also lets people list their own exercise videos, so the app can remove them. On-device mode has **Erase data on this device** instead.
+
+**Profile themes (v8):** run `008_profile_theme.sql`, then `002_grants.sql`, **before** deploying the app with **Customise profile**. 008 adds `profiles.theme` and `profiles.theme_accent` (checked against the known theme ids; readable wherever the profile is, writable only by its owner), plus two read-only functions for `/u/:id`: `get_public_profile(uid)` (name, photo, theme, follow counts) and `get_recent_workouts(uid, n)` (titles and dates). Someone's recent workouts and workout count are shown only to their followers. Safe to run more than once. Until it runs, the app still loads profiles, without themes.
 
 There is no "forgot password" flow yet. It needs email sending, which on Supabase means setting up your own SMTP first.
 
@@ -124,6 +127,24 @@ The app follows the phone's language (Italian or English), and Profile → Langu
 
 `npm run brand` rebuilds the app icons and the login images from `assets-src/`.
 
+`npm run themes` rebuilds the profile theme textures and copies their fonts into `public/themes/` (see below).
+
+## Profile themes
+
+Each person picks how their own Profile looks (Profile → **Customise profile**): a theme plus one of its accents. Friends who open their profile from Following / Followers (`/u/:id`) see it in that theme. Themes apply **only** to Profile, its Workouts done history and `/u/:id`; the rest of the app, the nav, the top bar, sheets, error notes and Settings (the ⚙ on Profile) always stay in the base design. v1 ships **Clean Minimal** (default, the base look, adds no weight), **Iron Gym** (dark) and **Gym Girl** (light). The choice is saved to the profile (cloud) or this device (`setting:profile-theme`, on-device mode), and kept on the device for a themed first paint.
+
+How it works: `src/profile-themes/themes/<id>.ts` is one typed data file per theme (colours, fonts, shape, style variants, accents), checked by `validate.ts` when it loads; an unknown or broken theme falls back to Clean Minimal. `ProfileThemeProvider` (`src/components/ProfileTheme.tsx`) wraps only those three screens: it writes the theme as `--pt-*` custom properties, draws the background, and shows the screen once the theme's fonts and texture are in. Profile components opt in with the `.pth-*` classes in `src/index.css`. Theme fonts and textures are not precached: the service worker caches them the first time a theme is shown.
+
+### Adding a profile theme
+
+1. Copy `src/profile-themes/themes/iron.ts` to `themes/<id>.ts` (`<id>`: lowercase letters, digits, `-`) and set `id` to the same name. Pick from the existing style variants (`header`, `avatarFrame`, `statTile`, `sectionTitle`); artwork comes from files, not code.
+2. Put its files in `public/themes/<id>/`: a WebP texture (≤ 150 KB), an optional banner (SVG/WebP) and woff2 fonts (with their licence) in `fonts/`. To generate them, add the theme to `scripts/build-themes.mjs` and run `npm run themes`.
+3. Add `theme.<id>` and every `accent.<accentId>` to `src/i18n/en.ts` and `it.ts`.
+4. Make sure the id is allowed by `profiles_theme_check`. 008 already allows `palestra90`, `nightrun`, `notebook` and `arcade`; any other id needs a new migration that replaces the check.
+5. `npm test`. It checks the file, its assets and the texture size, and the WCAG AA contrast of every text colour and every accent: on the texture's darkest and lightest tones under the overlay, on cards, and under the nav. Adjust `overlay`, the colours or the accents until it passes.
+
+No screen changes: Customise profile lists every file in `themes/`.
+
 ## Tests
 
 ```powershell
@@ -143,14 +164,16 @@ npm run test:rls
   - Italian text: every key is present, placeholders and plurals match
   - Italian steps: every English step has a translation
   - circuits (resume position, rounds) and the timer flow (what comes next, which rest)
-- **`npm run test:rls`** runs 001 → 002 → v1 seed data → 003 → 002 → 004 → 002 → 005 → 002 → 006 → 002 → 007 → 002 in an in-memory Postgres. It then checks both conversions and every access rule (followers vs strangers, follow back, sharing only to followers, unfollow and remove, profile pictures, share links, anonymous access, account deletion).
+  - profile themes: every theme file and its assets are valid, fallbacks work, and WCAG AA contrast holds for every theme and accent
+- **`npm run test:rls`** runs 001 → 002 → v1 seed data → 003 → 002 → 004 → 002 → 005 → 002 → 006 → 002 → 007 → 002 → 008 → 002 in an in-memory Postgres. It then checks both conversions and every access rule (followers vs strangers, follow back, sharing only to followers, unfollow and remove, profile pictures, share links, anonymous access, account deletion, profile themes and public profiles).
 
 ## Layout
 
 - `src/pages/`:
   - Today, Workouts (overview + details), WorkoutEditor, WorkoutPlayer
   - Library, ExerciseDetail, CustomExerciseForm
-  - Profile, People (following / followers), Join/Import, Login
+  - Profile, Settings, History, People (following / followers), PublicProfile (`/u/:id`), Join/Import, Login
+- `src/profile-themes/`: profile theme files, validation, loading and the contrast test
 - `src/lib/repo.ts`: the single data API (Supabase in cloud mode, IndexedDB in on-device mode)
 - `src/lib/sync.ts`: offline outbox for workout logs
 - `src/lib/i18n.tsx`, `src/i18n/`: language switch and the English / Italian text

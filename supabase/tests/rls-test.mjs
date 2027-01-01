@@ -1,6 +1,7 @@
 import { PGlite } from '@electric-sql/pglite'
 // Runs the migrations in an in-memory Postgres (PGlite) with stubbed Supabase auth/storage
-// schemas: 001 -> 002 -> v1 seed -> 003 -> 002 -> v2 checks + friendships seed -> 004 -> 002 -> 005 -> 002 -> 006 -> 002.
+// schemas: 001 -> 002 -> v1 seed -> 003 -> 002 -> v2 checks + friendships seed -> 004 -> 002 -> 005 -> 002 -> 006 -> 002
+// -> 007 -> 002 -> 008 -> 002.
 // Checks each data migration and the row-level security rules as followers, people they
 // follow, strangers and a signed-out visitor.
 // Usage: npm run test:rls
@@ -402,5 +403,83 @@ check('all their rows are gone (profile, workouts, follows, shares, logs, device
 check('a copy someone made survives, unlinked', (await asAdmin(`select source_workout_id from workouts where id='${COPY}'`)).rows[0]?.source_workout_id === null)
 check('other users are untouched', (await asAdmin(`select count(*)::int n from auth.users`)).rows[0].n === 4 && (await owned(BOB)) <= bobBefore && (await owned(BOB)) > 0)
 check('it takes no target: only the caller can be deleted', (await asAdmin(`select pronargs from pg_proc where proname = 'delete_my_account'`)).rows.map((r) => r.pronargs).join() === '0')
+
+// ───────── v8: profile themes and someone's profile page (008) ─────────
+// Alice is gone, and every follow involved her, so nobody follows anybody now. Seed: Carol follows
+// Dave (invite, one way); Erin is a stranger; Bob stays out of it.
+check('v8 seed: no follows left after alice', (await asAdmin(`select count(*)::int n from follows`)).rows[0].n === 0)
+const daveCode = (await rows(DAVE, `insert into invites default values returning code`))[0].code
+await as(CAROL, `select accept_invite('${daveCode}')`)
+await as(DAVE, `update profiles set display_name='Dave' where id='${DAVE}'`)
+await as(DAVE, `insert into workout_sessions (id, day_id, day_name, started_at, finished_at) values
+  (gen_random_uuid(), 'd1', 'Dave Push', now() - interval '2 day', now() - interval '2 day' + interval '1 hour'),
+  (gen_random_uuid(), 'd2', 'Dave Open', now() - interval '1 day', null)`)
+await as(CAROL, `insert into workout_sessions (id, day_id, day_name, started_at, finished_at) values (gen_random_uuid(), 'c1', 'Carol Legs', now(), now())`)
+await db.exec('reset role')
+await db.exec(sql('008_profile_theme.sql'))
+const after008 = await privileges()
+check('008 re-runs (idempotent)', !(await throws(() => db.exec(sql('008_profile_theme.sql')))) && (await privileges()) === after008)
+check('002 re-runs after 008 (no change)', !(await throws(() => db.exec(sql('002_grants.sql')))) && (await privileges()) === after008)
+check('profiles gained theme and theme_accent', same(await cols('profiles'), ['id', 'display_name', 'created_at', 'avatar_url', 'theme', 'theme_accent']))
+check('existing profiles have no theme', (await asAdmin(`select count(*)::int n from profiles where theme is not null or theme_accent is not null`)).rows[0].n === 0)
+check('new profiles have no theme', (await asAdmin(`select column_default d from information_schema.columns where table_name='profiles' and column_name in ('theme','theme_accent')`)).rows.every((r) => r.d === null))
+
+// Setting a theme
+check('owner sets theme and accent', same(await rows(DAVE, `update profiles set theme='iron', theme_accent='yellow' where id='${DAVE}' returning theme, theme_accent`), [{ theme: 'iron', theme_accent: 'yellow' }]))
+check('every v1 and reserved theme id is accepted', !(await throws(async () => { for (const t of ['clean', 'gymgirl', 'palestra90', 'nightrun', 'notebook', 'arcade']) await as(ERIN, `update profiles set theme='${t}' where id='${ERIN}'`) })))
+check('theme can be cleared', (await rows(ERIN, `update profiles set theme=null, theme_accent=null where id='${ERIN}' returning theme`))[0]?.theme === null)
+check('unknown theme rejected', await throws(() => as(DAVE, `update profiles set theme='neon' where id='${DAVE}'`)))
+check('theme is case-sensitive', await throws(() => as(DAVE, `update profiles set theme='Iron' where id='${DAVE}'`)))
+for (const a of ['Yellow', 'red blue', '', 'x'.repeat(25), 'red;--', '#ff0']) {
+  check(`malformed accent rejected: '${a}'`, await throws(() => as(DAVE, `update profiles set theme_accent='${a}' where id='${DAVE}'`)))
+}
+check('accent of 24 chars accepted', (await rows(CAROL, `update profiles set theme='gymgirl', theme_accent='${'a1-'.repeat(8)}' where id='${CAROL}' returning theme`))[0]?.theme === 'gymgirl')
+check('nobody can set someone else\'s theme', (await rows(CAROL, `update profiles set theme='clean' where id='${DAVE}' returning id`)).length === 0 && (await rows(ERIN, `update profiles set theme_accent='red' where id='${DAVE}' returning id`)).length === 0 && (await asAdmin(`select theme from profiles where id='${DAVE}'`)).rows[0].theme === 'iron')
+check('other profile columns still locked', await throws(() => as(DAVE, `update profiles set created_at=now() where id='${DAVE}'`)))
+
+// Reading a theme: profiles table and get_public_profile
+const pub = async (uid, who) => rows(uid, `select * from get_public_profile('${who}')`)
+check('follower reads theme through profiles', same(await rows(CAROL, `select theme, theme_accent from profiles where id='${DAVE}'`), [{ theme: 'iron', theme_accent: 'yellow' }]))
+check('follower gets the full public profile', same(await pub(CAROL, DAVE), [{ id: DAVE, display_name: 'Dave', avatar_url: null, theme: 'iron', theme_accent: 'yellow', following: 0, followers: 1, workouts_done: 1 }]))
+check('followee reads follower theme through profiles', (await rows(DAVE, `select theme from profiles where id='${CAROL}'`))[0]?.theme === 'gymgirl')
+const carolForDave = await pub(DAVE, CAROL)
+check('followee gets a public profile row without workouts_done', carolForDave.length === 1 && carolForDave[0].theme === 'gymgirl' && carolForDave[0].following === 1 && carolForDave[0].followers === 0 && carolForDave[0].workouts_done === null)
+check('own public profile has workouts_done', same(await pub(CAROL, CAROL), [{ id: CAROL, display_name: (await asAdmin(`select display_name from profiles where id='${CAROL}'`)).rows[0].display_name, avatar_url: null, theme: 'gymgirl', theme_accent: 'a1-'.repeat(8), following: 1, followers: 0, workouts_done: 1 }]))
+check('stranger reads no theme and no public profile', (await rows(ERIN, `select theme from profiles where id in ('${DAVE}','${CAROL}')`)).length === 0 && (await pub(ERIN, DAVE)).length === 0 && (await pub(ERIN, CAROL)).length === 0)
+check('unrelated user gets no public profile', (await pub(BOB, DAVE)).length === 0)
+check('unknown id gets no public profile', (await pub(CAROL, '99999999-9999-9999-9999-999999999999')).length === 0)
+
+// Recent workouts
+const recent = async (uid, who, n) => rows(uid, `select * from get_recent_workouts('${who}'${n === undefined ? '' : `, ${n}`})`)
+const daveRecent = await recent(CAROL, DAVE)
+check('follower sees finished workouts only (title + date)', daveRecent.length === 1 && daveRecent[0].title === 'Dave Push' && daveRecent[0].started_at instanceof Date && same(Object.keys(daveRecent[0]).sort(), ['started_at', 'title']))
+check('followee gets no recent workouts of a follower', (await recent(DAVE, CAROL)).length === 0)
+check('stranger gets no recent workouts', (await recent(ERIN, DAVE)).length === 0 && (await recent(BOB, DAVE)).length === 0)
+check('own recent workouts', (await recent(CAROL, CAROL)).map((r) => r.title).join() === 'Carol Legs')
+await as(DAVE, `insert into workout_sessions (id, day_id, day_name, started_at, finished_at)
+  select gen_random_uuid(), 'x', 'Old ' || g, now() - (g + 10) * interval '1 day', now() - (g + 10) * interval '1 day' from generate_series(1, 25) g`)
+const many = await recent(CAROL, DAVE, 100)
+check('n is capped at 20', many.length === 20)
+check('newest first', many[0].title === 'Dave Push' && many[1].title === 'Old 1' && many.every((r, i) => i === 0 || r.started_at <= many[i - 1].started_at))
+check('default n is 10', (await recent(CAROL, DAVE)).length === 10)
+check('n = 3 gives 3, negative n gives none', (await recent(CAROL, DAVE, 3)).length === 3 && (await recent(CAROL, DAVE, -5)).length === 0)
+check('workouts_done counts finished sessions only', (await pub(CAROL, DAVE))[0]?.workouts_done === 26)
+
+// Follow counts follow the follows
+await as(DAVE, `select follow_back('${CAROL}')`)
+check('follow back: counts both ways', same((await pub(CAROL, DAVE)).map((r) => [r.following, r.followers]), [[1, 1]]) && same((await pub(DAVE, CAROL)).map((r) => [r.following, r.followers]), [[1, 1]]))
+check('following back unlocks workouts_done and recent workouts', (await pub(DAVE, CAROL))[0]?.workouts_done === 1 && (await recent(DAVE, CAROL)).length === 1)
+await as(CAROL, `select unfollow('${DAVE}')`)
+check('after unfollow: header only, no workouts', (await pub(CAROL, DAVE))[0]?.workouts_done === null && (await recent(CAROL, DAVE)).length === 0 && (await pub(CAROL, DAVE))[0]?.followers === 0)
+
+// Signed out
+check('anon denied profiles (v8)', await throws(() => asAnon(`select theme from profiles`)))
+check('anon denied get_public_profile', await throws(() => asAnon(`select * from get_public_profile('${DAVE}')`)))
+check('anon denied get_recent_workouts', await throws(() => asAnon(`select * from get_recent_workouts('${DAVE}')`)))
+check('anon cannot set a theme', await throws(() => asAnon(`update profiles set theme='iron'`)))
+
+// Deleting an account still works with a theme set (no new link blocks it)
+check('delete_my_account with a theme set', !(await throws(() => as(DAVE, `select delete_my_account()`))) && (await owned(DAVE)) === 0 && (await asAdmin(`select count(*)::int n from auth.users where id='${DAVE}'`)).rows[0].n === 0)
+check('deleted user has no public profile', (await pub(CAROL, DAVE)).length === 0 && (await pub(CAROL, CAROL))[0]?.followers === 0)
 
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED'); process.exit(fails ? 1 : 0)

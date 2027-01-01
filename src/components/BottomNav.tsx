@@ -44,7 +44,8 @@ const TABS = [
   { to: '/', key: 'today', match: (p: string) => p === '/' },
   { to: '/workouts', key: 'workouts', match: (p: string) => p.startsWith('/workouts') },
   { to: '/library', key: 'library', match: (p: string) => p.startsWith('/library') || p.startsWith('/exercise') },
-  { to: '/profile', key: 'profile', match: (p: string) => p.startsWith('/profile') },
+  // Someone's profile (/u/:id) is reached from your Following / Followers lists.
+  { to: '/profile', key: 'profile', match: (p: string) => p.startsWith('/profile') || p.startsWith('/u/') },
 ] as const
 
 type Lens = { x: number; v: number; target: number; drag: boolean; px: number; tilt: number; tiltTo: number; raf: number; last: number }

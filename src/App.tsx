@@ -12,6 +12,8 @@ import Login from './pages/Login'
 import People from './pages/People'
 import History from './pages/History'
 import Profile from './pages/Profile'
+import PublicProfile from './pages/PublicProfile'
+import Settings from './pages/Settings'
 import Today from './pages/Today'
 import WorkoutEditor from './pages/WorkoutEditor'
 import WorkoutPlayer from './pages/WorkoutPlayer'
@@ -64,12 +66,14 @@ export default function App() {
         <Route path="/import/:token" element={<ImportWorkout />} />
         <Route path="/profile" element={<Profile />} />
         <Route path="/profile/history" element={<History />} />
+        <Route path="/profile/settings" element={<Settings />} />
         <Route path="/profile/:which" element={cloud ? <People /> : <Navigate to="/profile" replace />} />
+        <Route path="/u/:id" element={cloud ? <PublicProfile /> : <Navigate to="/profile" replace />} />
         {/* v1 links */}
         <Route path="/programs" element={<Navigate to="/workouts" replace />} />
         <Route path="/clients" element={<Navigate to="/profile/followers" replace />} />
         <Route path="/friends" element={<Navigate to="/profile/following" replace />} />
-        <Route path="/settings" element={<Navigate to="/profile" replace />} />
+        <Route path="/settings" element={<Navigate to="/profile/settings" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       {!focused && <BottomNav />}

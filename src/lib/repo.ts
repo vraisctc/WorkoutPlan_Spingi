@@ -3,7 +3,7 @@
 import { db } from './db'
 import { supabase } from './supabase'
 import { enqueue, flushOutbox, logRow, sessionRow, type SyncClient } from './sync'
-import type { CustomExercise, Person, Profile, SetLog, Workout, WorkoutSession } from './types'
+import type { CustomExercise, Person, Profile, PublicProfile, SetLog, Workout, WorkoutSession } from './types'
 import { uid } from './util'
 
 export const LOCAL_USER = 'local'
@@ -293,12 +293,68 @@ const toPerson = (r: ProfileRow): Omit<Person, 'iFollow' | 'followsMe'> => ({ id
 const LOCAL_NAME = 'local-name'
 const LOCAL_AVATAR = 'local-avatar'
 
-/** Your profile. In on-device mode it lives in this browser (name + photo as a data URL). */
+/** Your profile theme, as last known on this device (on-device mode: the only copy). */
+export const THEME_KEY = 'setting:profile-theme'
+type StoredTheme = { theme: string | null; accent: string | null }
+
+export function storedTheme(): StoredTheme {
+  try {
+    const v = JSON.parse(localStorage.getItem(THEME_KEY) ?? 'null') as Partial<StoredTheme> | null
+    return { theme: typeof v?.theme === 'string' ? v.theme : null, accent: typeof v?.accent === 'string' ? v.accent : null }
+  } catch {
+    return { theme: null, accent: null }
+  }
+}
+const storeTheme = (theme: string | null, accent: string | null) => localStorage.setItem(THEME_KEY, JSON.stringify({ theme, accent }))
+
+/** Your profile. In on-device mode it lives in this browser (name + photo as a data URL, theme). */
 export async function getProfile(): Promise<Profile | null> {
-  if (!supabase) return { id: LOCAL_USER, displayName: localStorage.getItem(LOCAL_NAME) ?? '', avatarUrl: localStorage.getItem(LOCAL_AVATAR) }
+  if (!supabase) {
+    const t = storedTheme()
+    return { id: LOCAL_USER, displayName: localStorage.getItem(LOCAL_NAME) ?? '', avatarUrl: localStorage.getItem(LOCAL_AVATAR), theme: t.theme, themeAccent: t.accent }
+  }
   const me = await currentUserId()
-  const r = must(await supabase.from('profiles').select('id, display_name, avatar_url').eq('id', me).single()) as ProfileRow
-  return { id: r.id, displayName: r.display_name, avatarUrl: r.avatar_url }
+  let res = await supabase.from('profiles').select('id, display_name, avatar_url, theme, theme_accent').eq('id', me).single()
+  // Before 008_profile_theme.sql is applied the theme columns don't exist yet: load the rest.
+  if (res.error?.code === '42703') res = await supabase.from('profiles').select('id, display_name, avatar_url').eq('id', me).single()
+  const r = must(res) as ProfileRow & { theme?: string | null; theme_accent?: string | null }
+  if (r.theme !== undefined) storeTheme(r.theme ?? null, r.theme_accent ?? null)
+  const cached = storedTheme()
+  return { id: r.id, displayName: r.display_name, avatarUrl: r.avatar_url, theme: r.theme ?? cached.theme, themeAccent: r.theme_accent ?? cached.accent }
+}
+
+/** Set your profile theme and accent (null = defaults). Kept on this device too, for a themed first paint. */
+export async function setProfileTheme(theme: string | null, accent: string | null) {
+  if (supabase) {
+    const me = await currentUserId()
+    must(await supabase.from('profiles').update({ theme, theme_accent: accent }).eq('id', me))
+  }
+  storeTheme(theme, accent)
+}
+
+type PublicRow = ProfileRow & { theme: string | null; theme_accent: string | null; following: number; followers: number; workouts_done: number | null }
+
+/** Someone's profile for /u/:id: null when you can't see it (you don't follow each other either way). */
+export async function getPublicProfile(id: string): Promise<PublicProfile | null> {
+  const rows = must(await cloud().rpc('get_public_profile', { uid: id })) as PublicRow[]
+  const r = rows[0]
+  if (!r) return null
+  return {
+    id: r.id,
+    displayName: r.display_name || '',
+    avatarUrl: r.avatar_url,
+    theme: r.theme,
+    themeAccent: r.theme_accent,
+    following: r.following,
+    followers: r.followers,
+    workoutsDone: r.workouts_done,
+  }
+}
+
+/** Their latest finished workouts (titles and dates only). Empty unless you follow them. */
+export async function getRecentWorkouts(id: string, n = 10): Promise<{ title: string; startedAt: string }[]> {
+  const rows = must(await cloud().rpc('get_recent_workouts', { uid: id, n })) as { title: string; started_at: string }[]
+  return rows.map((r) => ({ title: r.title, startedAt: r.started_at }))
 }
 
 export async function updateProfile(p: Partial<Pick<Profile, 'displayName' | 'avatarUrl'>>) {
