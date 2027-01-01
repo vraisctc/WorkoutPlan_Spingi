@@ -2,9 +2,10 @@
 //   public/data/exercises.json  list payload (search, filters, thumbnails, media paths)
 //   public/data/details.json    instructions + extra facts, loaded when a detail page opens
 //   public/thumbs/<id>.webp     160 px static thumbnails (cached; existing files are reused)
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import sharp from 'sharp'
-import { mergeExercises, mergeGifs, type Crosswalk, type Exercise, type FeExercise, type GifExercise, type MkExercise } from './merge'
+import { TWINS } from './data/twins'
+import { fillGaps, mergeExercises, mergeGifs, type Crosswalk, type Exercise, type FeExercise, type GifExercise, type MkExercise } from './merge'
 
 export const MOVEKIT_TAG = 'v1.0.20261229'
 export const FREE_DB_SHA = 'a304abf2afcf2d2e89db658431f2a1ae52b5ebf1'
@@ -31,7 +32,12 @@ const [mk, cx, fe, gifDb] = await Promise.all([
 ])
 
 const base = mergeExercises(mk.exercises, fe, cx)
-const { exercises, report } = mergeGifs(base, gifDb.exercises, 0.75)
+const withGifs = mergeGifs(base, gifDb.exercises, 0.75)
+const report = withGifs.report
+// Steps written for this app where no source has any (their Italian is in scripts/i18n/steps.it.json).
+const written = JSON.parse(readFileSync('scripts/data/written-steps.json', 'utf8')) as Record<string, string[]>
+const { exercises, report: gaps } = fillGaps(withGifs.exercises, TWINS, written)
+if (gaps.unknown.length) throw new Error(`Unknown exercise ids in twins.ts / written-steps.json: ${gaps.unknown.join(', ')}`)
 
 // ───────── Thumbnails ─────────
 mkdirSync(THUMB_DIR, { recursive: true })
@@ -96,5 +102,8 @@ const gifs = exercises.filter((e) => e.gif).length
 const photos = exercises.filter((e) => !e.gif && e.frames.length).length
 console.log(
   `Wrote ${exercises.length} exercises: ${gifs} GIF (${report.matched} matched, ${report.added} added), ${photos} photo-only, ` +
-    `${exercises.filter((e) => e.thumb).length} thumbnails.`,
+    `${exercises.filter((e) => e.thumb).length} thumbnails.\n` +
+    `Gaps: ${gaps.twinMedia} demos and ${gaps.twinSteps} step lists from twins, ${gaps.written} written step lists; ` +
+    `${exercises.filter((e) => !e.instructions.length).length} still without steps, ` +
+    `${exercises.filter((e) => !e.gif && !e.video && !e.frames.length).length} without a demo.`,
 )

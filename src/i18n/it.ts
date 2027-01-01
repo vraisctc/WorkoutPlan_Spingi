@@ -227,6 +227,7 @@ export const it: Dict = {
   'library.results': { one: '{n} risultato', other: '{n} risultati' },
   'library.added': 'Aggiunto',
   'library.animated': 'Demo animata',
+  'library.withDemo': '▶ Con demo',
   'library.more': 'Mostra altri',
   'exercise.title': 'Esercizio',
   'exercise.notFound': 'Esercizio non trovato',

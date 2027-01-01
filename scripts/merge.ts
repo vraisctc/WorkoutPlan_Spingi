@@ -218,6 +218,51 @@ export function mergeGifs(lib: Exercise[], gifs: GifExercise[], minScore = 0.8):
   return { exercises, report: { matched: libUsed.size, added: gifs.length - gifUsed.size } }
 }
 
+// ───────── Filling gaps (hand-checked twins, written steps) ─────────
+
+export interface GapReport {
+  twinMedia: number
+  twinSteps: number
+  written: number
+  /** Ids in the twin map or the written steps that are not in the library (typo or removed upstream). */
+  unknown: string[]
+}
+
+const hasMedia = (e: Exercise) => !!(e.gif || e.video || e.frames.length)
+
+/**
+ * Fill exercises that have no demo or no steps:
+ * 1. from their twin (`twins`: exercise id → id of the same movement), borrowing only what is missing;
+ * 2. then any still without steps from `written` (id → steps). Existing steps are never replaced.
+ */
+export function fillGaps(lib: Exercise[], twins: Record<string, string>, written: Record<string, string[]>): { exercises: Exercise[]; report: GapReport } {
+  const byId = new Map(lib.map((e) => [e.id, e]))
+  const report: GapReport = { twinMedia: 0, twinSteps: 0, written: 0, unknown: [] }
+  for (const [id, twinId] of Object.entries(twins)) for (const x of [id, twinId]) if (!byId.has(x)) report.unknown.push(x)
+  for (const id of Object.keys(written)) if (!byId.has(id)) report.unknown.push(id)
+
+  const exercises = lib.map((e) => {
+    let out = e
+    const twin = byId.get(twins[e.id])
+    if (twin) {
+      if (!hasMedia(out) && hasMedia(twin)) {
+        out = { ...out, gif: twin.gif, frames: twin.frames }
+        report.twinMedia++
+      }
+      if (!out.instructions.length && twin.instructions.length) {
+        out = { ...out, instructions: twin.instructions }
+        report.twinSteps++
+      }
+    }
+    if (!out.instructions.length && written[e.id]?.length) {
+      out = { ...out, instructions: written[e.id] }
+      report.written++
+    }
+    return out
+  })
+  return { exercises, report }
+}
+
 const CONFIDENCE_RANK: Record<string, number> = { exact: 0, alias: 1, close: 2 }
 
 const uniq = (xs: string[]) => [...new Set(xs.filter(Boolean))]

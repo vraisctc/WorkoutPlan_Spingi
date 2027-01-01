@@ -61,6 +61,8 @@ export function customToExercise(c: CustomExercise): Exercise {
 }
 
 export const hasMotion = (e: Exercise) => !!(e.gif || e.video || e.frames.length > 1)
+/** Any demo at all: video, GIF or photos. */
+export const hasDemo = (e: Exercise) => !!(e.gif || e.video || e.frames.length)
 
 const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[^a-z0-9 ]+/g, ' ')
 
@@ -68,6 +70,8 @@ export interface Filters {
   q: string
   muscle?: string
   equipment?: string
+  /** Only exercises with a demo. */
+  demo?: boolean
   /** Translated labels for muscles/equipment, so "petto" finds chest exercises. */
   term?: (value: string) => string
 }
@@ -79,6 +83,7 @@ export function searchExercises(list: Exercise[], f: Filters): Exercise[] {
   for (const e of list) {
     if (f.muscle && !e.primary.includes(f.muscle) && !e.secondary.includes(f.muscle)) continue
     if (f.equipment && !e.equipment.includes(f.equipment)) continue
+    if (f.demo && !hasDemo(e)) continue
     let score = 0
     if (tokens.length) {
       const name = norm(e.name)

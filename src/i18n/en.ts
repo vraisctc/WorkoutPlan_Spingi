@@ -237,6 +237,7 @@ export const en = {
   'library.results': { one: '{n} result', other: '{n} results' },
   'library.added': 'Added',
   'library.animated': 'Animated demo',
+  'library.withDemo': '▶ With demo',
   'library.more': 'Show more',
   'exercise.title': 'Exercise',
   'exercise.notFound': 'Exercise not found',

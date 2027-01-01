@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { feId, jaccard, mergeExercises, mergeGifs, nameTokens, type Crosswalk, type FeExercise, type MkExercise } from './merge'
+import { feId, fillGaps, jaccard, mergeExercises, mergeGifs, nameTokens, type Crosswalk, type Exercise, type FeExercise, type MkExercise } from './merge'
 
 const mk: MkExercise[] = [
   { id: '19', slug: 'barbell-bench-press', name: 'Barbell Bench Press', aliases: ['Bench Press'], primaryMuscles: ['Chest'], secondaryMuscles: ['Triceps'], equipment: ['Barbell', 'Bench'], movementPattern: ['Horizontal Push'], difficulty: 'intermediate', mechanic: 'compound', forceType: 'push' },
@@ -81,5 +81,40 @@ describe('mergeGifs', () => {
   it('normalises names across sources', () => {
     expect(jaccard(nameTokens('Lever Seated Hip Abduction'), nameTokens('Machine Seated Hip Abductions'))).toBe(1)
     expect([...nameTokens('Lat Pulldown (wide)')]).toEqual(['lat', 'pull', 'down'])
+  })
+})
+
+describe('fillGaps', () => {
+  const ex = (id: string, over: Partial<Exercise> = {}): Exercise => ({
+    id, name: id, aliases: [], primary: [], secondary: [], equipment: [], pattern: [], category: 'Strength', difficulty: '',
+    mechanic: null, force: null, instructions: [], frames: [], ...over,
+  })
+  const lib = [
+    ex('full', { gif: 'a.gif', frames: ['f/0.jpg'], instructions: ['Twin step.'] }),
+    ex('bare'),
+    ex('has-steps', { instructions: ['Own step.'] }),
+    ex('has-media', { gif: 'own.gif' }),
+    ex('lonely'),
+  ]
+  const { exercises, report } = fillGaps(
+    lib,
+    { bare: 'full', 'has-steps': 'full', 'has-media': 'full', ghost: 'full' },
+    { lonely: ['Written step.'], bare: ['Not used.'], 'has-steps': ['Not used.'], nope: ['x'] },
+  )
+  const byId = Object.fromEntries(exercises.map((e) => [e.id, e]))
+
+  it('borrows only what is missing from the twin', () => {
+    expect(byId.bare).toMatchObject({ gif: 'a.gif', frames: ['f/0.jpg'], instructions: ['Twin step.'] })
+    expect(byId['has-steps']).toMatchObject({ gif: 'a.gif', instructions: ['Own step.'] })
+    expect(byId['has-media']).toMatchObject({ gif: 'own.gif', frames: [], instructions: ['Twin step.'] })
+  })
+
+  it('uses written steps only where there are still none', () => {
+    expect(byId.lonely.instructions).toEqual(['Written step.'])
+    expect(byId.lonely.gif).toBeUndefined()
+  })
+
+  it('reports counts and unknown ids', () => {
+    expect(report).toEqual({ twinMedia: 2, twinSteps: 2, written: 1, unknown: ['ghost', 'nope'] })
   })
 })

@@ -1,6 +1,6 @@
 import { useDeferredValue, useMemo, useState } from 'react'
 import { facets, hasMotion, searchExercises } from '../lib/exercises'
-import { useExercises } from '../lib/hooks'
+import { useExercises, useSetting } from '../lib/hooks'
 import { useI18n } from '../lib/i18n'
 import type { Exercise } from '../lib/types'
 import { ExerciseMedia } from './ExerciseMedia'
@@ -21,6 +21,7 @@ export function ExerciseList({ onPick, picked, order }: { onPick: (e: Exercise) 
   const [q, setQ] = useState('')
   const [muscle, setMuscle] = useState('')
   const [equipment, setEquipment] = useState('')
+  const [demo, setDemo] = useSetting('demoOnly', false)
   const [limit, setLimit] = useState(PAGE)
   const dq = useDeferredValue(q)
   const f = useMemo(() => facets(all), [all])
@@ -29,8 +30,8 @@ export function ExerciseList({ onPick, picked, order }: { onPick: (e: Exercise) 
     [f.equipment],
   )
   const results = useMemo(
-    () => searchExercises(all, { q: dq, muscle: muscle || undefined, equipment: equipment || undefined, term }),
-    [all, dq, muscle, equipment, term],
+    () => searchExercises(all, { q: dq, muscle: muscle || undefined, equipment: equipment || undefined, demo, term }),
+    [all, dq, muscle, equipment, demo, term],
   )
   const reset = () => setLimit(PAGE)
 
@@ -74,7 +75,12 @@ export function ExerciseList({ onPick, picked, order }: { onPick: (e: Exercise) 
           </select>
         </label>
       </div>
-      <p className="label mt-4 mb-2">{isLoading ? t('loading') : t('library.results', { n: results.length })}</p>
+      <div className="mt-4 mb-2 flex items-center justify-between gap-3">
+        <p className="label">{isLoading ? t('loading') : t('library.results', { n: results.length })}</p>
+        <button className="chip py-1 text-[14px]" aria-pressed={demo} onClick={() => (setDemo(!demo), reset())}>
+          {t('library.withDemo')}
+        </button>
+      </div>
       {isLoading ? (
         <Skeleton rows={6} height={72} />
       ) : (

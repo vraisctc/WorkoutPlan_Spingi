@@ -106,6 +106,12 @@ The app shell, exercise list, instructions and icons are precached. Thumbnails a
 
 All three are credited in the app (Profile → Credits).
 
+Some MoveKit exercises match nothing in the other two sources, so the build fills the gaps:
+- **Twins:** `scripts/data/twins.ts` is a hand-checked list of exercises that are the same movement as a complete one (same equipment). Each borrows only what it lacks: the demo, the steps, or both. Both stay in the library, so saved workouts keep their ids. Check both entries before you add a pair: name matching alone pairs "Jumping Jack" with "Star Jump".
+- **Written steps:** `scripts/data/written-steps.json` has steps written for this app (exercise id → steps) for exercises that still have none. Existing steps are never replaced. Their Italian is in `scripts/i18n/steps.it.json` like every other step.
+- The build stops if either file names an id that is not in the library, and its last line counts what is still missing.
+- Exercises with no demo stay in the library. The list shows exercises with a demo first, and **▶ With demo** (above the results) hides the rest.
+
 ## Languages
 
 The app follows the phone's language (Italian or English), and Profile → Language switches it.
