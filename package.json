@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -p . && vite build",
     "brand": "node scripts/build-brand.mjs",
     "themes": "node scripts/build-themes.mjs",
     "preview": "vite preview",

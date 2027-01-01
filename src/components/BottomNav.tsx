@@ -48,36 +48,58 @@ const TABS = [
   { to: '/profile', key: 'profile', match: (p: string) => p.startsWith('/profile') || p.startsWith('/u/') },
 ] as const
 
-type Lens = { x: number; v: number; target: number; drag: boolean; px: number; tilt: number; tiltTo: number; raf: number; last: number }
+type Lens = { x: number; v: number; target: number; drag: boolean; moved: boolean; slid: boolean; downX: number; px: number; raf: number; last: number }
+
+/** Beyond this many pixels a press is a slide along the bar, not a tap. */
+const SLIDE = 10
 
 /**
  * Floating glass pill with a liquid glass lens, driven by a spring (after "Liquid glass" by me20.studio).
- * - Press and drag along the bar: the lens follows the finger, the bar tilts slightly towards it and
- *   a soft glow sits under the finger. Lifting the finger picks the nearest tab and opens it.
+ * - A tap opens the tab. It goes through the link's click, so the iPhone haptic switch laid over the
+ *   tab (lib/haptics) passes it on like any other button.
+ * - Press and slide along the bar: the lens follows the finger with a soft glow under it; lifting the
+ *   finger opens the tab under it.
  * - The lens stretches with its speed and settles with a little wobble, the same on short and long moves.
- * - The spring runs in fixed 60 Hz steps, so it feels the same on 60 and 120 Hz screens, and stops when still.
+ * - The spring runs in fixed 60 Hz steps, so it feels the same on 60 and 120 Hz screens, and stops when
+ *   still. Only the lens moves (transform): the blurred bar itself is never redrawn while it runs.
  */
 export function BottomNav() {
   const t = useT()
-  const hidden = useScrollingDown()
   const navigate = useNavigate()
-  const { pathname, search } = useLocation()
+  const { pathname } = useLocation()
+  const hidden = useScrollingDown(pathname)
   const active = TABS.findIndex((x) => x.match(pathname))
-  // Tapping the tab you're on: back to the top of that section's first screen, filters cleared.
-  const toRoot = (i: number) => {
-    const to = TABS[i].to
-    haptic('tap')
-    if (pathname !== to || search) navigate(to, { replace: true })
-    window.dispatchEvent(new CustomEvent(TAB_ROOT, { detail: to }))
-    requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: 'smooth' }))
-  }
   const [sel, setSel] = useState(active)
+  const selRef = useRef(sel)
+  selRef.current = sel
   useEffect(() => setSel(active), [active])
+
+  /** Open tab `i`. The tab you're on: back to the top, then (tapped again at the top) to its first screen, filters cleared. */
+  const open = (i: number) => {
+    window.clearTimeout(tapWait.current)
+    // A second tap while the tab is still opening is part of the same tap.
+    const now = performance.now()
+    if (lastOpen.current.i === i && now - lastOpen.current.at < 350) return
+    lastOpen.current = { i, at: now }
+    haptic('tap')
+    setSel(i)
+    const to = TABS[i].to
+    // The address bar, not the last render: a heavy screen may still be rendering after the previous tap.
+    const { pathname, search } = window.location
+    if (!TABS[i].match(pathname)) return navigate(to)
+    const atRoot = pathname === to && !search
+    if (atRoot && window.scrollY > 4) return window.scrollTo({ top: 0, behavior: 'smooth' })
+    if (!atRoot) navigate(to, { replace: true })
+    window.dispatchEvent(new CustomEvent(TAB_ROOT, { detail: to }))
+    requestAnimationFrame(() => window.scrollTo({ top: 0 }))
+  }
 
   const track = useRef<HTMLUListElement>(null)
   const lens = useRef<HTMLLIElement>(null)
   const items = useRef<(HTMLLIElement | null)[]>([])
-  const st = useRef<Lens>({ x: NaN, v: 0, target: 0, drag: false, px: 0, tilt: 0, tiltTo: 0, raf: 0, last: 0 })
+  const tapWait = useRef(0)
+  const lastOpen = useRef({ i: -1, at: 0 })
+  const st = useRef<Lens>({ x: NaN, v: 0, target: 0, drag: false, moved: false, slid: false, downX: 0, px: 0, raf: 0, last: 0 })
 
   const centre = (i: number) => {
     const el = items.current[i]
@@ -90,8 +112,7 @@ export function BottomNav() {
     const el = lens.current
     if (!el) return
     const k = Math.min(0.45, Math.abs(s.v) / 40)
-    el.style.transform = `translateX(${s.x - el.offsetWidth / 2}px) scale(${1 + k}, ${1 - k * 0.35})`
-    if (track.current) track.current.style.transform = Math.abs(s.tilt) > 0.01 ? `perspective(700px) rotateY(${s.tilt}deg)` : ''
+    el.style.transform = `translate3d(${s.x - el.offsetWidth / 2}px, 0, 0) scale(${1 + k}, ${1 - k * 0.35})`
   }
   const tick = (now: number) => {
     const s = st.current
@@ -102,17 +123,16 @@ export function BottomNav() {
     while (steps--) {
       s.v = (s.v + (s.target - s.x) * k) * damp
       s.x += s.v
-      s.tilt += (s.tiltTo - s.tilt) * 0.12
     }
-    const still = !s.drag && Math.abs(s.v) < 0.05 && Math.abs(s.target - s.x) < 0.3 && Math.abs(s.tilt) < 0.02
-    if (still) Object.assign(s, { x: s.target, v: 0, tilt: 0, raf: 0 })
+    const still = !s.drag && Math.abs(s.v) < 0.05 && Math.abs(s.target - s.x) < 0.3
+    if (still) Object.assign(s, { x: s.target, v: 0, raf: 0 })
     draw()
     if (!still) s.raf = requestAnimationFrame(tick)
   }
   const kick = () => {
     const s = st.current
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      Object.assign(s, { x: s.target, v: 0, tilt: 0, tiltTo: 0 })
+      Object.assign(s, { x: s.target, v: 0 })
       return draw()
     }
     if (s.raf) return
@@ -135,14 +155,17 @@ export function BottomNav() {
     if (!el) return
     const ro = new ResizeObserver(() => {
       const s = st.current
-      if (sel < 0 || s.drag) return
-      s.x = s.target = centre(sel)
+      if (selRef.current < 0 || s.drag) return
+      s.x = s.target = centre(selRef.current)
       draw()
     })
     ro.observe(el)
-    return () => ro.disconnect()
-  }, [sel]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => cancelAnimationFrame(st.current.raf), [])
+    return () => {
+      ro.disconnect()
+      cancelAnimationFrame(st.current.raf)
+      window.clearTimeout(tapWait.current)
+    }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const follow = (e: PointerEvent<HTMLUListElement>) => {
     const el = track.current!
@@ -150,7 +173,6 @@ export function BottomNav() {
     const s = st.current
     s.px = e.clientX - r.left
     s.target = Math.max(centre(0), Math.min(centre(TABS.length - 1), s.px))
-    s.tiltTo = (s.px / r.width - 0.5) * 8
     el.style.setProperty('--mx', `${s.px}px`)
     el.style.setProperty('--my', `${e.clientY - r.top}px`)
     el.style.setProperty('--glow', '1')
@@ -159,7 +181,6 @@ export function BottomNav() {
   const settle = (to: number) => {
     const s = st.current
     s.drag = false
-    s.tiltTo = 0
     s.target = centre(to)
     track.current?.style.setProperty('--glow', '0')
     kick()
@@ -174,28 +195,35 @@ export function BottomNav() {
       <ul
         ref={track}
         className="nav-track glass-strong relative mx-auto flex h-[var(--nav-h)] max-w-md items-stretch rounded-full p-1.5"
+        // No pointer capture: a touch stays with the tab it started on anyway, and the click must reach the link.
         onPointerDown={(e) => {
           if (e.button !== 0) return
-          try {
-            e.currentTarget.setPointerCapture(e.pointerId)
-          } catch {
-            // The pointer is already gone (e.g. a very quick tap); following it is optional.
-          }
-          st.current.drag = true
+          Object.assign(st.current, { drag: true, moved: false, slid: false, downX: e.clientX })
           follow(e)
         }}
-        onPointerMove={(e) => st.current.drag && follow(e)}
-        onPointerUp={() => {
-          if (!st.current.drag) return
-          const i = nearest(st.current.px)
-          settle(i)
-          setSel(i)
-          if (i !== active) {
-            haptic('tap')
-            navigate(TABS[i].to)
-          } else toRoot(i)
+        onPointerMove={(e) => {
+          const s = st.current
+          if (!s.drag) return
+          if (Math.abs(e.clientX - s.downX) > SLIDE) s.moved = true
+          follow(e)
         }}
-        onPointerCancel={() => st.current.drag && settle(sel)}
+        onPointerUp={() => {
+          const s = st.current
+          if (!s.drag) return
+          const i = nearest(s.px)
+          settle(i)
+          if (s.moved) {
+            // A slide: open the tab under the finger. The browser may still send this touch's click; it's ignored.
+            s.slid = true
+            open(i)
+          } else {
+            // A tap: the link's click opens it. If no click comes (the system took the touch), go back.
+            window.clearTimeout(tapWait.current)
+            tapWait.current = window.setTimeout(() => settle(selRef.current), 450)
+          }
+        }}
+        onPointerCancel={() => st.current.drag && settle(selRef.current)}
+        onPointerLeave={(e) => e.pointerType === 'mouse' && st.current.drag && settle(selRef.current)}
       >
         <li ref={lens} aria-hidden className={cx('nav-bubble', sel < 0 && 'opacity-0')} style={{ width: `calc((100% - 12px) / ${TABS.length})` }}>
           <span className="nav-bubble-body" />
@@ -206,8 +234,13 @@ export function BottomNav() {
             <li key={tab.to} ref={(el) => void (items.current[i] = el)} className="relative z-10 flex-1">
               <NavLink
                 to={tab.to}
-                // Taps are handled on the bar (pointer up); keyboard activation (detail 0) still follows the link.
-                onClick={(e) => e.detail > 0 && e.preventDefault()}
+                // Taps, the haptic switch passing a tap on, and the keyboard all arrive here.
+                onClick={(e) => {
+                  if (e.metaKey || e.ctrlKey || e.shiftKey) return
+                  e.preventDefault()
+                  if (st.current.slid) st.current.slid = false
+                  else open(i)
+                }}
                 aria-current={i === active ? 'page' : undefined}
                 draggable={false}
                 className={cx(

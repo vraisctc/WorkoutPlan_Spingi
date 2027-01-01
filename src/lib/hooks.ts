@@ -79,18 +79,27 @@ export const useDefaultRest = () => useSetting<number>('rest', 90)
 /** Workout timer: off (rest countdown only), auto (next set/exercise starts by itself) or wait (for a tap). */
 export type { TimerMode } from './types'
 
-/** True while the user scrolls down (hide chrome), false when scrolling up or near the top/bottom. */
-export function useScrollingDown(threshold = 8) {
+/**
+ * True while the user scrolls down (hide chrome), false when scrolling up or near the top/bottom.
+ * `screen` is the current screen: a new one starts shown. A jump of most of a screen in one go is the
+ * app restoring a scroll position, not a finger, so it doesn't count either.
+ */
+export function useScrollingDown(screen: string, threshold = 8) {
   const [down, setDown] = useState(false)
   const last = useRef(0)
   useEffect(() => {
     last.current = window.scrollY
+    setDown(false)
+  }, [screen])
+  useEffect(() => {
+    last.current = window.scrollY
     const onScroll = () => {
       const y = window.scrollY
+      const dy = y - last.current
       const atEdge = y < 40 || window.innerHeight + y >= document.documentElement.scrollHeight - 40
       if (atEdge) setDown(false)
-      else if (Math.abs(y - last.current) > threshold) setDown(y > last.current)
-      if (atEdge || Math.abs(y - last.current) > threshold) last.current = y
+      else if (Math.abs(dy) > threshold && Math.abs(dy) < window.innerHeight * 0.75) setDown(dy > 0)
+      if (atEdge || Math.abs(dy) > threshold) last.current = y
     }
     window.addEventListener('scroll', onScroll, { passive: true })
     return () => window.removeEventListener('scroll', onScroll)

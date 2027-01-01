@@ -75,6 +75,8 @@ export function installTapHaptics() {
 
   let target: HTMLElement | null = null
   let hideTimer = 0
+  let downX = 0
+  let downY = 0
   const hide = () => {
     window.clearTimeout(hideTimer)
     cover.style.display = 'none'
@@ -90,12 +92,22 @@ export function installTapHaptics() {
       const r = el.getBoundingClientRect()
       if (!r.width || !r.height) return
       target = el
+      downX = e.clientX
+      downY = e.clientY
       Object.assign(cover.style, { display: 'block', left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` })
     },
     true,
   )
-  // A scroll or a drag cancels the tap; a tap that doesn't reach the switch shouldn't leave it there.
+  // A scroll or a drag cancels the tap; a tap that doesn't reach the switch shouldn't leave it there
+  // (it would catch the next tap on that spot).
   document.addEventListener('pointercancel', hide, true)
+  document.addEventListener(
+    'pointermove',
+    (e) => {
+      if (target && e.isPrimary && Math.hypot(e.clientX - downX, e.clientY - downY) > 10) hide()
+    },
+    { capture: true, passive: true },
+  )
   document.addEventListener('pointerup', () => (hideTimer = window.setTimeout(hide, 450)), true)
   window.addEventListener('scroll', hide, { passive: true, capture: true })
 
@@ -105,7 +117,6 @@ export function installTapHaptics() {
     input.blur()
     if (!el) return
     overlayAt = Date.now()
-    // The bottom nav acts on pointerup itself; everything else gets its click now.
-    if (!el.closest('.bottom-nav')) el.click()
+    el.click()
   })
 }

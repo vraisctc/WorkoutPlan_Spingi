@@ -1,14 +1,73 @@
+import { existsSync } from 'node:fs'
+import { copyFile, mkdir, readdir, rm, stat } from 'node:fs/promises'
+import { enableCompileCache } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { defineConfig } from 'vite'
+import { join, resolve } from 'node:path'
+import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
+// Local builds were slow for two reasons: the project sits in OneDrive, which syncs every file a build
+// writes, and Vite deletes and re-copies all of public/ (~1,900 exercise thumbnails) on every build,
+// each file scanned on the way. So a local build goes to the temp folder and copies only the public
+// files that changed. Vercel (and any CI) still builds to dist/ the usual way.
+const localBuild = !process.env.VERCEL && !process.env.CI
+// node_modules sits in OneDrive too, so loading big packages (the service worker step pulls in
+// workbox, Babel and Rollup) is slow. Node's compile cache (in the temp folder) makes repeat loads cheaper.
+if (localBuild) enableCompileCache?.()
+const localOutDir = join(tmpdir(), 'spingi-dist')
+
+/** Mirrors public/ into the output folder, copying only new or changed files. Inside public's folders,
+ *  files that are gone from public/ are removed too; the top level also holds Vite's own output.
+ *  Files are checked in parallel: each file check is slow here (antivirus), not the disk. */
+async function syncDir(from: string, to: string, prune = false): Promise<void> {
+  await mkdir(to, { recursive: true })
+  const [entries, existing] = await Promise.all([readdir(from, { withFileTypes: true }), readdir(to)])
+  const had = new Set(existing)
+  await Promise.all(entries.map(async (e) => {
+    const src = join(from, e.name)
+    const dest = join(to, e.name)
+    if (e.isDirectory()) return syncDir(src, dest, true)
+    const [a, b] = await Promise.all([stat(src), had.has(e.name) ? stat(dest) : null])
+    if (!b || b.size !== a.size || b.mtimeMs < a.mtimeMs) await copyFile(src, dest)
+  }))
+  if (prune) {
+    const wanted = new Set(entries.map((e) => e.name))
+    await Promise.all(existing.filter((n) => !wanted.has(n)).map((n) => rm(join(to, n), { recursive: true, force: true })))
+  }
+}
+
+function localOutput(): Plugin {
+  let outDir = ''
+  let publicDir = ''
+  return {
+    name: 'spingi:local-output',
+    apply: 'build',
+    configResolved(c) {
+      outDir = resolve(c.root, c.build.outDir)
+      publicDir = c.publicDir
+    },
+    async buildStart() {
+      // Clear what the last build wrote (hashed assets, index.html, service worker) and keep the
+      // copies of public/ folders, which writeBundle brings up to date.
+      if (!existsSync(outDir)) return
+      const keep = new Set((await readdir(publicDir, { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => e.name))
+      const old = (await readdir(outDir)).filter((n) => !keep.has(n))
+      await Promise.all(old.map((n) => rm(join(outDir, n), { recursive: true, force: true })))
+    },
+    async writeBundle() {
+      await syncDir(publicDir, outDir)
+    },
+  }
+}
+
 export default defineConfig({
   // Keep Vite's pre-bundle cache out of OneDrive: syncing locks the files while Vite writes them.
   cacheDir: join(tmpdir(), 'vite-gym-coach'),
+  build: localBuild ? { outDir: localOutDir, emptyOutDir: false, copyPublicDir: false } : undefined,
   plugins: [
+    localBuild && localOutput(),
     react(),
     tailwindcss(),
     VitePWA({
