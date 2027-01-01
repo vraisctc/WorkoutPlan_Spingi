@@ -13,8 +13,10 @@ import { AuthProvider } from './lib/auth'
 import { I18nProvider } from './lib/i18n'
 import { loadLibrary } from './lib/exercises'
 import { cachedCustomExercises, cachedWorkouts } from './lib/repo'
+import { installTapHaptics } from './lib/haptics'
 
 registerSW({ immediate: true })
+installTapHaptics()
 
 const qc = new QueryClient({
   defaultOptions: {

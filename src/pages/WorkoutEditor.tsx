@@ -3,7 +3,7 @@ import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, v
 import { CSS } from '@dnd-kit/utilities'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useNavigationType, useParams } from 'react-router-dom'
 import { DurationRow } from '../components/DurationRow'
 import { ExerciseList } from '../components/ExerciseList'
 import { ExerciseMedia } from '../components/ExerciseMedia'
@@ -11,7 +11,7 @@ import { Empty, ErrorNote, Page, Skeleton } from '../components/Page'
 import { Sheet, useSheetValue } from '../components/Sheet'
 import { circuitDose, prescription, workoutMeta } from '../components/WorkoutBits'
 import { useAuth } from '../lib/auth'
-import { inPanel, usePanelNav } from '../lib/panel'
+import { enterClass, usePanelNav } from '../lib/panel'
 import { haptic } from '../lib/haptics'
 import { useDefaultRest, useExercises, useUnit } from '../lib/hooks'
 import { useI18n } from '../lib/i18n'
@@ -63,7 +63,8 @@ function Editor({ initial, isNew }: { initial: Workout; isNew: boolean }) {
   const [share, setShare] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const panel = usePanelNav()
-  const [enter] = useState(() => (inPanel() ? '' : 'page-in'))
+  const navType = useNavigationType()
+  const [enter] = useState(() => enterClass(navType, 'page-in'))
   const [open, setOpen] = useState<string | null>(null)
   const dirty = !saved || !same(saved, w)
   const [shareShown, shareOpen] = useSheetValue(share ? saved : null)
@@ -289,7 +290,7 @@ function ItemRow(props: {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: item.id })
   const style = { transform: CSS.Transform.toString(transform), transition, zIndex: isDragging ? 10 : undefined }
   const handle = (
-    <button className="cursor-grab touch-none px-1.5 py-3 font-label text-faint" aria-label={t('editor.drag')} {...attributes} {...listeners}>
+    <button data-no-haptic className="cursor-grab touch-none px-1.5 py-3 font-label text-faint" aria-label={t('editor.drag')} {...attributes} {...listeners}>
       ⋮⋮
     </button>
   )

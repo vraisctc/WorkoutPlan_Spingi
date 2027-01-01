@@ -4,7 +4,7 @@
 // update navigates, and `App` tells us when the new screen is in the DOM (`panelCommitted`).
 // Without it, or with Reduce Motion, the CSS slides of `back.ts` are used.
 import { useNavigate, type To } from 'react-router-dom'
-import { goBack, markForward } from './back'
+import { cameBack, goBack, markForward } from './back'
 
 type Dir = 'forward' | 'back'
 
@@ -15,6 +15,17 @@ let pending: (() => void) | null = null
  * is its entrance, and a CSS animation held back until the slide ends would replay then (a flicker).
  */
 export const inPanel = () => !!document.documentElement.dataset.panel
+
+/**
+ * The entrance class for a screen that just mounted: none during a panel slide, none after a
+ * history pop that isn't ours (the iPhone back swipe already animated it; a fade on top flickers),
+ * else the given one.
+ */
+export function enterClass(navType: string, fallback: string) {
+  if (inPanel()) return ''
+  if (navType === 'POP' && !cameBack()) return ''
+  return fallback
+}
 
 /** Called by `App` in a layout effect whenever the location changes. */
 export function panelCommitted() {

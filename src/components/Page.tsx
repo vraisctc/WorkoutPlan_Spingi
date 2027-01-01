@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { cameBack, cameForward } from '../lib/back'
-import { inPanel, usePanelNav } from '../lib/panel'
+import { useNavigationType } from 'react-router-dom'
+import { enterClass, usePanelNav } from '../lib/panel'
 import { useT } from '../lib/i18n'
 
 /**
@@ -11,6 +12,7 @@ import { useT } from '../lib/i18n'
 export function Page({
   title,
   back,
+  backTo,
   action,
   children,
   compact,
@@ -19,6 +21,8 @@ export function Page({
 }: {
   title: ReactNode
   back?: boolean
+  /** Where Back goes (replacing this screen) instead of one step back in history. */
+  backTo?: string
   /** Left end of the top bar when there is no back button (e.g. the logo on Home). */
   lead?: ReactNode
   /** Shown between the top bar and the large title (e.g. the mascot on Home). */
@@ -31,13 +35,14 @@ export function Page({
   const { back: goBack } = usePanelNav()
   const t = useT()
   const root = useRef<HTMLDivElement>(null)
-  const [enter] = useState(() => (inPanel() ? '' : cameBack() ? 'page-back-in' : cameForward() ? 'page-fwd-in' : 'page-in'))
+  const navType = useNavigationType()
+  const [enter] = useState(() => enterClass(navType, cameBack() ? 'page-back-in' : cameForward() ? 'page-fwd-in' : 'page-in'))
   return (
     <div ref={root} className={`${enter} mx-auto min-h-dvh max-w-xl px-4 pb-[calc(var(--nav-h)+env(safe-area-inset-bottom)+48px)]`}>
       <header className="pt-safe sticky top-0 z-20 -mx-4 bg-ink/80 px-4 backdrop-blur-xl">
         <div className="flex h-14 items-center gap-2">
           {back ? (
-            <button className="btn btn-bar" onClick={() => goBack(undefined, root.current)}>
+            <button className="btn btn-bar" onClick={() => goBack(backTo, root.current, backTo ? { replace: true } : undefined)}>
               ‹ {t('back')}
             </button>
           ) : (

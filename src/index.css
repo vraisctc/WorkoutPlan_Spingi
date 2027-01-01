@@ -328,6 +328,10 @@ select.field option {
 .page-in {
   animation: fade-in 140ms ease-out;
 }
+/* Overview → Details inside Workouts: the page fade, 10% slower. */
+.tab-in {
+  animation: fade-in 154ms ease-out;
+}
 
 @keyframes sheet-up {
   from {
@@ -586,6 +590,7 @@ html[data-panel='back']::view-transition-new(root) {
   .page-out,
   .page-back-in,
   .page-fwd-in,
+  .tab-in,
   .done-in,
   .done-panel,
   .done-panel.is-closing,

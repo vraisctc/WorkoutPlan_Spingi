@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { PanelLink } from '../components/PanelLink'
 import { usePanelNav } from '../lib/panel'
@@ -32,8 +32,12 @@ export default function Workouts() {
   const selected = list.find((w) => w.id === params.get('w')) ?? mine[0] ?? shared[0]
   const tab: Tab = params.get('tab') === 'details' ? 'details' : 'overview'
   const done = params.get('done')
-  const go = (next: { w?: string; tab?: Tab }) =>
+  // Fade Details in only when the user switches to it here (not when arriving by a back swipe).
+  const switched = useRef(false)
+  const go = (next: { w?: string; tab?: Tab }) => (
+    next.tab && next.tab !== tab && (switched.current = true),
     setParams({ w: next.w ?? selected?.id ?? '', ...((next.tab ?? tab) === 'details' ? { tab: 'details' } : {}) }, { replace: true })
+  )
   const [menuFor, setMenuFor] = useState<Workout | null>(null)
   const [menuShown, menuOpen] = useSheetValue(menuFor)
   const [shareFor, setShareFor] = useState<Workout | null>(null)
@@ -76,7 +80,7 @@ export default function Workouts() {
           )}
         </>
       ) : selected ? (
-        <Details w={selected} onShare={() => setShareFor(selected)} />
+        <Details w={selected} animate={switched.current} onShare={() => setShareFor(selected)} />
       ) : (
         <Empty title={t('workouts.pickOne')} />
       )}
@@ -100,11 +104,11 @@ function Tabs({ tab, onChange }: { tab: Tab; onChange: (t: Tab) => void }) {
           role="tab"
           aria-selected={tab === k}
           onClick={() => onChange(k)}
-          className={cx('relative h-11 text-[17px] font-semibold transition-colors', tab === k ? 'text-chalk' : 'text-faint')}
+          className={cx('relative h-11 text-[17px] font-semibold transition-colors duration-[165ms]', tab === k ? 'text-chalk' : 'text-faint')}
         >
           {t(k === 'overview' ? 'workouts.overview' : 'workouts.details')}
           <span
-            className={cx('absolute inset-x-0 bottom-0 h-[3px] rounded-full bg-[image:var(--brand)] transition-opacity duration-200', tab === k ? 'opacity-100' : 'opacity-0')}
+            className={cx('absolute inset-x-0 bottom-0 h-[3px] rounded-full bg-[image:var(--brand)] transition-opacity duration-[220ms]', tab === k ? 'opacity-100' : 'opacity-0')}
           />
         </button>
       ))}
@@ -112,12 +116,12 @@ function Tabs({ tab, onChange }: { tab: Tab; onChange: (t: Tab) => void }) {
   )
 }
 
-function Details({ w, onShare }: { w: Workout; onShare: () => void }) {
+function Details({ w, onShare, animate }: { w: Workout; onShare: () => void; animate: boolean }) {
   const { t, dayLabel } = useI18n()
   const { cloud } = useAuth()
   let n = 0
   return (
-    <section className="page-in">
+    <section className={animate ? 'tab-in' : undefined}>
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <p className="label">{dayLabel(w.weekdays)}</p>

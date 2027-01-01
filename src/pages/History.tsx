@@ -28,7 +28,7 @@ export default function History() {
   }
 
   return (
-    <Page title={t('profile.workoutsDone')} back>
+    <Page title={t('profile.workoutsDone')} back backTo="/profile">
       {!data ? (
         <Skeleton rows={4} height={56} />
       ) : !groups.length ? (
