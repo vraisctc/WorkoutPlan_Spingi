@@ -1,3 +1,4 @@
+import { SEP } from '../lib/util'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
@@ -63,7 +64,7 @@ export function ImportWorkout() {
       {w && (
         <>
           <p className="display text-[28px] leading-none">{w.title}</p>
-          <p className="meta mt-1.5">{[dayLabel(w.weekdays), workoutMeta(w, t)].join(' · ')}</p>
+          <p className="meta mt-1.5">{[dayLabel(w.weekdays), workoutMeta(w, t)].join(SEP)}</p>
           {w.description && <p className="mt-3 text-dim">{w.description}</p>}
           <ul className="glass mt-4 px-3 py-1">
             {w.items.map((i) => (

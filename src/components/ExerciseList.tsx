@@ -5,7 +5,7 @@ import { useI18n } from '../lib/i18n'
 import type { Exercise } from '../lib/types'
 import { ExerciseMedia } from './ExerciseMedia'
 import { Skeleton } from './Page'
-import { cx } from '../lib/util'
+import { SEP, cx } from '../lib/util'
 
 const PAGE = 40
 // Gym-floor equipment first in the dropdown; the rest follow alphabetically.
@@ -90,7 +90,7 @@ export function ExerciseList({ onPick, picked, order }: { onPick: (e: Exercise) 
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-semibold">{e.name}</span>
                   <span className="block truncate text-[14px] text-dim">
-                    {[e.primary.map(term).join(', '), e.equipment.map(term).join(', ')].filter(Boolean).join(' · ')}
+                    {[e.primary.map(term).join(', '), e.equipment.map(term).join(', ')].filter(Boolean).join(SEP)}
                   </span>
                 </span>
                 {order ? (

@@ -21,7 +21,7 @@ describe('estimateMinutes', () => {
 
 describe('weekdayLabel', () => {
   it('lists days or says every day', () => {
-    expect(weekdayLabel([1, 3])).toBe('Mon · Wed')
+    expect(weekdayLabel([1, 3])).toBe('Mon, Wed')
     expect(weekdayLabel([1, 2, 3, 4, 5, 6, 7])).toBe('Every day')
   })
 })

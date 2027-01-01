@@ -46,7 +46,7 @@ interface Ctx {
   t: T
   term: (value: string) => string
   days: string[]
-  /** "Mon · Thu", "Every day", or "Any day" for none. */
+  /** "Mon, Thu", "Every day", or "Any day" for none. */
   dayLabel: (weekdays: number[]) => string
 }
 
@@ -70,7 +70,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       t,
       term: termFor(lang),
       days,
-      dayLabel: (w) => (w.length === 7 ? t('workout.everyDay') : w.length ? w.map((d) => days[d - 1]).join(' · ') : t('workout.anyDay')),
+      dayLabel: (w) => (w.length === 7 ? t('workout.everyDay') : w.length ? w.map((d) => days[d - 1]).join(', ') : t('workout.anyDay')),
     }
   }, [lang, setLang])
   return <I18nCtx.Provider value={value}>{children}</I18nCtx.Provider>

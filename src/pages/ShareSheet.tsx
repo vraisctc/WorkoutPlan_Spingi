@@ -38,7 +38,7 @@ export function ShareSheet({ workout, open = true, onClose }: { workout: Workout
   const link = useMutation({
     mutationFn: async () => {
       const token = await shareToken(workout.id)
-      return shareOrCopy(`${location.origin}/import/${token}`, `${workout.title} · SPINGI`)
+      return shareOrCopy(`${location.origin}/import/${token}`, `${workout.title} – SPINGI`)
     },
     onSuccess: (r) => setNote(r === 'copied' ? t('share.copied') : ''),
   })

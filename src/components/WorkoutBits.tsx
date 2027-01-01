@@ -3,7 +3,7 @@ import { PanelLink } from './PanelLink'
 import { useExercises } from '../lib/hooks'
 import { useI18n, type T } from '../lib/i18n'
 import type { Exercise, Workout, WorkoutItem } from '../lib/types'
-import { cx, estimateMinutes, formatSec, isoWeekday } from '../lib/util'
+import { SEP, cx, estimateMinutes, formatSec, isoWeekday } from '../lib/util'
 import { flatExercises } from '../lib/workout'
 import { Avatar } from './Avatar'
 import { ExerciseMedia } from './ExerciseMedia'
@@ -11,9 +11,9 @@ import { ExerciseMedia } from './ExerciseMedia'
 /** What one exercise asks for in a circuit round: "12 reps" or "30s". */
 export const circuitDose = (i: WorkoutItem, t: T) => (i.workSec ? formatSec(i.workSec) : t('circuit.reps', { reps: i.reps || '—' }))
 
-/** "Circuit · 3 rounds · 15s / 90s rest" */
+/** "Circuit   3 rounds   15s / 1:30 rest" */
 export const circuitMeta = (c: WorkoutItem, t: T) =>
-  [c.label || t('circuit.title'), t('circuit.roundsN', { n: c.sets }), t('circuit.rests', { a: formatSec(c.restBetweenSec ?? 0), b: formatSec(c.restSec) })].join(' · ')
+  [c.label || t('circuit.title'), t('circuit.roundsN', { n: c.sets }), t('circuit.rests', { a: formatSec(c.restBetweenSec ?? 0), b: formatSec(c.restSec) })].join(SEP)
 
 export function prescription(i: WorkoutItem, t: T) {
   return [
@@ -24,15 +24,15 @@ export function prescription(i: WorkoutItem, t: T) {
     i.restAfterSec != null && i.restAfterSec !== i.restSec ? t('workout.restAfter', { n: formatSec(i.restAfterSec) }) : null,
   ]
     .filter(Boolean)
-    .join(' · ')
+    .join(SEP)
 }
 
 export const exerciseCount = (w: Workout) => flatExercises(w.items).length
 
-/** "~45 min · 8 exercises" */
+/** "~45 min   8 exercises" */
 export function workoutMeta(w: Workout, t: T) {
   const min = estimateMinutes(w.items)
-  return [min > 0 && t('workout.min', { n: min }), t('workout.exercises', { n: exerciseCount(w) })].filter(Boolean).join(' · ')
+  return [min > 0 && t('workout.min', { n: min }), t('workout.exercises', { n: exerciseCount(w) })].filter(Boolean).join(SEP)
 }
 
 /** The muscles a workout trains most, by how many of its exercises target them. */
@@ -74,7 +74,7 @@ export function WorkoutCard({
   const ex = first && byId.get(first.exerciseRef)
   const pill = tag ?? (w.weekdays.includes(isoWeekday()) ? t('workouts.todayTag') : null)
   const shared = w.sharedWithMe && w.ownerName
-  const muscles = topMuscles(w, byId).map(term).join(' · ')
+  const muscles = topMuscles(w, byId).map(term).join(', ')
   return (
     <div className={cx('workout-card relative', selected && 'is-selected')}>
       <button onClick={onSelect} aria-pressed={selected} className={cx('block w-full px-5 pt-4 pb-4 text-left', onMore && 'pr-12')}>

@@ -10,6 +10,12 @@ type Dir = 'forward' | 'back'
 
 let pending: (() => void) | null = null
 
+/**
+ * Is a panel slide running? A screen mounted during one must not play its own entrance: the slide
+ * is its entrance, and a CSS animation held back until the slide ends would replay then (a flicker).
+ */
+export const inPanel = () => !!document.documentElement.dataset.panel
+
 /** Called by `App` in a layout effect whenever the location changes. */
 export function panelCommitted() {
   pending?.()

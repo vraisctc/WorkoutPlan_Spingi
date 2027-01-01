@@ -6,10 +6,11 @@ import { Avatar } from '../components/Avatar'
 import { ErrorNote, Page } from '../components/Page'
 import { Sheet } from '../components/Sheet'
 import { deleteAccount } from '../lib/account'
-import { haptic } from '../lib/haptics'
+import { HAPTICS_KEY, haptic } from '../lib/haptics'
+import { cx, formatSec } from '../lib/util'
 import { useAuth } from '../lib/auth'
 import { db } from '../lib/db'
-import { useDefaultRest, useExercises, useUnit } from '../lib/hooks'
+import { useDefaultRest, useExercises, useSetting, useUnit } from '../lib/hooks'
 import { LANGS, useI18n, type Lang } from '../lib/i18n'
 import { createInvite, getStats, syncNow, updateProfile, uploadAvatar } from '../lib/repo'
 import { supabase } from '../lib/supabase'
@@ -21,6 +22,7 @@ export default function Profile() {
   const { t, lang, setLang } = useI18n()
   const [unit, setUnit] = useUnit()
   const [rest, setRest] = useDefaultRest()
+  const [buzz, setBuzz] = useSetting(HAPTICS_KEY, true)
   const { credits } = useExercises()
   const pending = useLiveQuery(() => db.outbox.count()) ?? 0
   const finishedHere = useLiveQuery(() => db.sessions.filter((s) => !!s.finishedAt).count())
@@ -32,7 +34,7 @@ export default function Profile() {
       <dl className="mt-5 grid grid-cols-3 gap-2">
         <Stat label={t('profile.following')} value={stats.data?.following} to={cloud ? '/profile/following' : undefined} />
         <Stat label={t('profile.followers')} value={stats.data?.followers} to={cloud ? '/profile/followers' : undefined} />
-        <Stat label={t('profile.workoutsDone')} value={stats.data?.workoutsDone} />
+        <Stat label={t('profile.workoutsDone')} value={stats.data?.workoutsDone} to="/profile/history" />
       </dl>
       {cloud ? <FollowLink /> : <p className="glass mt-3 px-4 py-3 text-[15px] text-dim">{t('profile.onDevice')}</p>}
 
@@ -57,10 +59,24 @@ export default function Profile() {
           <select className="field w-auto py-2" value={rest} onChange={(e) => setRest(Number(e.target.value))}>
             {[45, 60, 90, 120, 150, 180, 240].map((s) => (
               <option key={s} value={s}>
-                {s} s
+                {formatSec(s)}
               </option>
             ))}
           </select>
+        </Row>
+        <Row label={t('profile.haptics')}>
+          <button
+            role="switch"
+            aria-checked={buzz}
+            aria-label={t('profile.haptics')}
+            className="flex h-11 items-center"
+            onClick={() => {
+              if (!buzz) haptic('tap', true)
+              setBuzz(!buzz)
+            }}
+          >
+            <span className={cx('switch', buzz && 'is-on')} aria-hidden />
+          </button>
         </Row>
         {cloud && session && (
           <Row label={pending ? t('profile.pending', { n: pending }) : t('profile.synced')}>

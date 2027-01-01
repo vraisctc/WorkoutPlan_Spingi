@@ -11,7 +11,7 @@ import { Empty, ErrorNote, Page, Skeleton } from '../components/Page'
 import { Sheet, useSheetValue } from '../components/Sheet'
 import { circuitDose, prescription, workoutMeta } from '../components/WorkoutBits'
 import { useAuth } from '../lib/auth'
-import { usePanelNav } from '../lib/panel'
+import { inPanel, usePanelNav } from '../lib/panel'
 import { haptic } from '../lib/haptics'
 import { useDefaultRest, useExercises, useUnit } from '../lib/hooks'
 import { useI18n } from '../lib/i18n'
@@ -63,6 +63,7 @@ function Editor({ initial, isNew }: { initial: Workout; isNew: boolean }) {
   const [share, setShare] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const panel = usePanelNav()
+  const [enter] = useState(() => (inPanel() ? '' : 'page-in'))
   const [open, setOpen] = useState<string | null>(null)
   const dirty = !saved || !same(saved, w)
   const [shareShown, shareOpen] = useSheetValue(share ? saved : null)
@@ -134,7 +135,7 @@ function Editor({ initial, isNew }: { initial: Workout; isNew: boolean }) {
   let n = 0
 
   return (
-    <div ref={root} className="page-in mx-auto min-h-dvh max-w-xl px-4 pb-16">
+    <div ref={root} className={cx(enter, 'mx-auto min-h-dvh max-w-xl px-4 pb-16')}>
       <header className="pt-safe sticky top-0 z-20 -mx-4 bg-ink/80 px-4 backdrop-blur-xl">
         <div className="flex h-14 items-center gap-2">
           <button className="btn btn-bar" onClick={leave}>

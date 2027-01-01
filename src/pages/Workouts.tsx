@@ -12,9 +12,9 @@ import { useWorkouts } from '../lib/hooks'
 import { useI18n } from '../lib/i18n'
 import { copyWorkout, deleteWorkout } from '../lib/repo'
 import type { Workout } from '../lib/types'
-import { cx } from '../lib/util'
+import { SEP, cx } from '../lib/util'
 import { ShareSheet } from './ShareSheet'
-import { WorkoutDone } from '../components/WorkoutDone'
+import { DonePanel } from '../components/WorkoutDone'
 
 type Tab = 'overview' | 'details'
 
@@ -59,7 +59,6 @@ export default function Workouts() {
         </PanelLink>
       }
     >
-      {done && <WorkoutDone key={done} sessionId={done} onClose={() => go({})} />}
       <Tabs tab={tab} onChange={(next) => go({ tab: next })} />
       <ErrorNote error={workouts.error} />
       {workouts.isLoading && !list.length ? (
@@ -82,7 +81,8 @@ export default function Workouts() {
         <Empty title={t('workouts.pickOne')} />
       )}
 
-      {selected && <FloatingAction to={`/train/${selected.id}`} label={t('workout.start')} disabled={!exerciseCount(selected)} />}
+      {done && <DonePanel key={done} sessionId={done} onClose={() => go({})} />}
+      {selected && !done && <FloatingAction to={`/train/${selected.id}`} label={t('workout.start')} disabled={!exerciseCount(selected)} />}
       {menuShown && <ActionSheet w={menuShown} open={menuOpen} onClose={() => setMenuFor(null)} onShare={() => (setShareFor(menuShown), setMenuFor(null))} />}
       {shareShown && <ShareSheet workout={shareShown} open={shareOpen} onClose={() => setShareFor(null)} />}
     </Page>
@@ -125,7 +125,7 @@ function Details({ w, onShare }: { w: Workout; onShare: () => void }) {
           <p className="meta mt-1.5 flex items-center gap-1.5">
             {w.sharedWithMe && w.ownerName && <Avatar name={w.ownerName} url={w.ownerAvatar} size={16} />}
             {workoutMeta(w, t)}
-            {w.sharedWithMe && w.ownerName ? ` · ${t('workout.from', { name: w.ownerName })}` : ''}
+            {w.sharedWithMe && w.ownerName ? `${SEP}${t('workout.from', { name: w.ownerName })}` : ''}
           </p>
         </div>
         {!w.sharedWithMe && (

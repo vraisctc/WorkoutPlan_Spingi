@@ -111,3 +111,6 @@ begin
     grant execute on function public.delete_my_account() to authenticated;
   end if;
 end $$;
+
+-- Tell the API (PostgREST) about new columns and functions straight away.
+notify pgrst, 'reload schema';

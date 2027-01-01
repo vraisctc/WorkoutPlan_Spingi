@@ -1,11 +1,43 @@
+import { SEP } from '../lib/util'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { cx } from '../lib/util'
 import { db } from '../lib/db'
 import { useUnit } from '../lib/hooks'
 import { useI18n } from '../lib/i18n'
 import { totalVolume, workoutTime } from '../lib/stats'
 
-/** Home, right after Finish: a big square card with the waving mascot, the time and the volume. */
+/**
+ * Right after Finish, on Workouts: the card alone in the middle of the screen, over a blurred,
+ * dimmed page (the nav stays usable). ✕ fades it away.
+ */
+export function DonePanel({ sessionId, onClose }: { sessionId: string; onClose: () => void }) {
+  const [closing, setClosing] = useState(false)
+  useEffect(() => {
+    if (!closing) return
+    const id = setTimeout(onClose, 200)
+    return () => clearTimeout(id)
+  }, [closing, onClose])
+  useEffect(() => {
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => void (document.body.style.overflow = prev)
+  }, [])
+  return createPortal(
+    <div
+      className={cx('done-panel pt-safe fixed inset-0 z-[29] flex items-center justify-center bg-ink/55 px-5 backdrop-blur-2xl', closing && 'is-closing')}
+      style={{ paddingBottom: 'calc(var(--nav-h) + max(env(safe-area-inset-bottom), 12px) + 12px)' }}
+    >
+      <div className="w-full max-w-md">
+        <WorkoutDone sessionId={sessionId} onClose={() => setClosing(true)} />
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
+/** A big square card with the waving mascot, the time and the volume. */
 export function WorkoutDone({ sessionId, onClose }: { sessionId: string; onClose: () => void }) {
   const { t, lang } = useI18n()
   const [unit] = useUnit()
@@ -23,7 +55,7 @@ export function WorkoutDone({ sessionId, onClose }: { sessionId: string; onClose
   const sets = logs.filter((l) => l.exerciseRef !== 'warmup').length
 
   return (
-    <section className="workout-card is-selected done-in relative mb-6 flex aspect-square w-full flex-col overflow-hidden p-5" aria-label={t('done.great')}>
+    <section className="workout-card is-selected done-in relative flex aspect-square w-full flex-col overflow-hidden p-5" aria-label={t('done.great')}>
       <button className="btn btn-bar absolute top-4 right-4 w-10 px-0" aria-label={t('done.close')} onClick={onClose}>
         ✕
       </button>
@@ -31,7 +63,7 @@ export function WorkoutDone({ sessionId, onClose }: { sessionId: string; onClose
       <div className="mt-auto">
         <p className="display text-[54px] leading-[0.9] text-chalk">{t('done.great')}</p>
         <p className="meta mt-2 truncate text-chalk/75">
-          {session.title} · {t('done.sets', { n: sets })}
+          {session.title}{SEP}{t('done.sets', { n: sets })}
         </p>
       </div>
       <dl className="mt-5 grid grid-cols-2 gap-3">

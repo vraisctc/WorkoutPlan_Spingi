@@ -18,7 +18,7 @@ import { useI18n } from '../lib/i18n'
 import { deleteLog, getWorkout, recentLogs, saveLog, saveSession } from '../lib/repo'
 import { addTime, remainingSec, startTimer, type Next, type TimerState, type Unit } from '../lib/timer'
 import type { SetLog, TimerMode, Workout, WorkoutItem, WorkoutSession } from '../lib/types'
-import { cx, formatDuration, formatSec, uid } from '../lib/util'
+import { SEP, cx, formatDuration, formatSec, uid } from '../lib/util'
 import { circuitDose, prescription } from '../components/WorkoutBits'
 
 const TIMER_KEY = 'rest-timer'
@@ -296,7 +296,7 @@ function Player(props: { steps: WorkoutItem[]; session: WorkoutSession; index: n
     if (!pushOn) return
     const live = timer && !timer.ended ? timer : null
     const work = live?.phase === 'work' && live.unit
-    const done = !live ? clearAlarm() : work ? setAlarm(live.endsAt, t('push.timeUp'), `${unitName(work)} · ${unitLabel(work)}`) : setAlarm(live.endsAt, t('timer.restDone'), sub ?? '')
+    const done = !live ? clearAlarm() : work ? setAlarm(live.endsAt, t('push.timeUp'), `${unitName(work)}, ${unitLabel(work)}`) : setAlarm(live.endsAt, t('timer.restDone'), sub ?? '')
     done.catch(() => {})
   }, [pushOn, timer?.endsAt, timer?.ended, !!timer]) // eslint-disable-line react-hooks/exhaustive-deps
   const phase = JSON.stringify([timer?.phase, timer?.unit?.itemId, timer?.unit?.setNo, timer?.next?.step, timer?.next?.unit?.itemId, timer?.next?.unit?.setNo, !!timer?.ended, clock])
@@ -685,7 +685,7 @@ function CircuitStep({ item, stepIndex, logs, running, stage, onHowTo, onLog, on
         <>
           {stage(ex && <ExerciseMedia exercise={ex} className="h-full w-full rounded-none" />)}
           <p className="label mt-3">
-            {item.label || t('circuit.title')} · {t('circuit.round', { n: round, total: item.sets })}
+            {item.label || t('circuit.title')}{SEP}{t('circuit.round', { n: round, total: item.sets })}
           </p>
           <div className="mt-1.5 flex items-start gap-2">
             <div className="min-w-0 flex-1">

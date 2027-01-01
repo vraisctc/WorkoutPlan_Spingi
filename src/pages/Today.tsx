@@ -19,7 +19,7 @@ export default function Today() {
   const { cloud } = useAuth()
   const nav = useNavigate()
   const active = useLiveQuery(() => db.active.get('active'))
-  const recent = useLiveQuery(() => db.sessions.orderBy('startedAt').reverse().limit(8).toArray()) ?? []
+  const recent = useLiveQuery(() => db.sessions.orderBy('startedAt').reverse().filter((s) => !!s.finishedAt).limit(3).toArray()) ?? []
   const { forward } = usePanelNav()
   const wd = isoWeekday()
   const list = workouts.data ?? []
@@ -88,7 +88,12 @@ export default function Today() {
 
       {recent.some((s) => s.finishedAt) && (
         <section className="mt-8">
-          <h2 className="label mb-2">{t('today.history')}</h2>
+          <div className="mb-2 flex items-baseline justify-between">
+            <h2 className="label">{t('today.history')}</h2>
+            <PanelLink to="/profile/history" className="label text-dim active:text-chalk">
+              {t('today.seeAll')}
+            </PanelLink>
+          </div>
           <ul className="glass px-4 py-1">
             {recent
               .filter((s) => s.finishedAt)

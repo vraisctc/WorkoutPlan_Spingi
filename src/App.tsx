@@ -10,6 +10,7 @@ import { ImportWorkout, Join } from './pages/Join'
 import Library from './pages/Library'
 import Login from './pages/Login'
 import People from './pages/People'
+import History from './pages/History'
 import Profile from './pages/Profile'
 import Today from './pages/Today'
 import WorkoutEditor from './pages/WorkoutEditor'
@@ -62,6 +63,7 @@ export default function App() {
         <Route path="/join/:code" element={<Join />} />
         <Route path="/import/:token" element={<ImportWorkout />} />
         <Route path="/profile" element={<Profile />} />
+        <Route path="/profile/history" element={<History />} />
         <Route path="/profile/:which" element={cloud ? <People /> : <Navigate to="/profile" replace />} />
         {/* v1 links */}
         <Route path="/programs" element={<Navigate to="/workouts" replace />} />

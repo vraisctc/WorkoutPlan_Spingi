@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { cameBack, cameForward } from '../lib/back'
-import { usePanelNav } from '../lib/panel'
+import { inPanel, usePanelNav } from '../lib/panel'
 import { useT } from '../lib/i18n'
 
 /**
@@ -31,7 +31,7 @@ export function Page({
   const { back: goBack } = usePanelNav()
   const t = useT()
   const root = useRef<HTMLDivElement>(null)
-  const [enter] = useState(() => (cameBack() ? 'page-back-in' : cameForward() ? 'page-fwd-in' : 'page-in'))
+  const [enter] = useState(() => (inPanel() ? '' : cameBack() ? 'page-back-in' : cameForward() ? 'page-fwd-in' : 'page-in'))
   return (
     <div ref={root} className={`${enter} mx-auto min-h-dvh max-w-xl px-4 pb-[calc(var(--nav-h)+env(safe-area-inset-bottom)+48px)]`}>
       <header className="pt-safe sticky top-0 z-20 -mx-4 bg-ink/80 px-4 backdrop-blur-xl">

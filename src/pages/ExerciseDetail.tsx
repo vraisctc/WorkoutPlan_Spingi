@@ -78,7 +78,7 @@ export function ExerciseFacts({ e, d }: { e: Exercise; d?: ExerciseDetails }) {
     [t('exercise.secondary'), e.secondary.map(term).join(', ')],
     [t('exercise.equipment'), e.equipment.map(term).join(', ')],
     [t('exercise.level'), level],
-    [t('exercise.type'), [d?.mechanic, d?.force].filter((x): x is string => !!x).map(term).join(' · ')],
+    [t('exercise.type'), [d?.mechanic, d?.force].filter((x): x is string => !!x).map(term).join(', ')],
   ]
   return (
     <dl className="mt-3 grid grid-cols-[96px_1fr] gap-x-3 gap-y-1.5 text-[15px]">

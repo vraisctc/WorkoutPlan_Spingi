@@ -32,6 +32,9 @@ export function toMinSec(total: number, step = 5, maxMin = 59): [number, number]
   return [m, s]
 }
 
+/** Between bits of meta text ("3 × 10   1:30 rest"): a wide space instead of a dot. */
+export const SEP = '\u2003'
+
 export function cx(...xs: (string | false | null | undefined)[]) {
   return xs.filter(Boolean).join(' ')
 }
@@ -61,4 +64,4 @@ export function estimateMinutes(items: Timed[]): number {
   return Math.max(5, Math.round(sec / 60 / 5) * 5)
 }
 
-export const weekdayLabel = (days: number[]) => (days.length === 7 ? 'Every day' : days.map((d) => WEEKDAYS[d - 1]).join(' · '))
+export const weekdayLabel = (days: number[]) => (days.length === 7 ? 'Every day' : days.map((d) => WEEKDAYS[d - 1]).join(', '))

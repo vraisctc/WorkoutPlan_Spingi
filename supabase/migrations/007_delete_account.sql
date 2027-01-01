@@ -43,3 +43,5 @@ revoke execute on function public.delete_my_account() from anon, public;
 grant execute on function public.delete_my_account() to authenticated;
 
 commit;
+
+notify pgrst, 'reload schema';
