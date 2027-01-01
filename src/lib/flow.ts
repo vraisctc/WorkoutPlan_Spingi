@@ -4,10 +4,15 @@ import { circuitCursor } from './workout'
 
 type Log = { itemId: string; setNo: number }
 
-/** The first thing left to do in a step: its next unlogged set, or the circuit's next exercise. */
+/**
+ * The first thing left to do in a step: its next unlogged set, the circuit's next exercise, or a
+ * timed warm-up not done yet (untimed warm-ups are ticked off by hand).
+ */
 export function firstUnit(steps: WorkoutItem[], step: number, logs: Log[]): Unit | null {
   const item = steps[step]
   if (!item) return null
+  if (item.kind === 'warmup')
+    return item.workSec && !logs.some((l) => l.itemId === item.id) ? { step, itemId: item.id, exerciseRef: 'warmup', setNo: 1, workSec: item.workSec } : null
   if (item.kind === 'exercise') {
     const done = new Set(logs.filter((l) => l.itemId === item.id).map((l) => l.setNo))
     for (let setNo = 1; setNo <= item.sets; setNo++)

@@ -19,6 +19,8 @@
   --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Segoe UI', system-ui, sans-serif;
   --font-display: 'Barlow Condensed', 'Arial Narrow', sans-serif;
   --font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, monospace;
+  /* Small text: labels, numbers, meta. Same family as the titles, upright. */
+  --font-label: 'Barlow Condensed', 'Arial Narrow', sans-serif;
   --radius-md: 10px;
   --radius-lg: 12px;
 }
@@ -157,15 +159,20 @@ select {
   line-height: 1;
 }
 .label {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  letter-spacing: 0.08em;
+  font-family: var(--font-label);
+  font-size: 13.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--color-faint);
 }
 .meta {
-  font-family: var(--font-mono);
-  font-size: 13px;
+  font-family: var(--font-label);
+  font-size: 15px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
   color: var(--color-dim);
 }
 .brand-text {
@@ -393,12 +400,90 @@ select.field option {
     transform: translateX(-24px);
   }
 }
+/* Barlow's figures, equal width so counting numbers don't jitter. */
+.font-label {
+  font-variant-numeric: tabular-nums;
+}
 .page-out {
   animation: page-out 160ms cubic-bezier(0.4, 0, 1, 1) forwards;
   pointer-events: none;
 }
 .page-back-in {
   animation: page-back-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes page-fwd-in {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+}
+.page-fwd-in {
+  animation: page-fwd-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* Panel push / pop (View Transitions). The nav keeps its own layer, so it stays still. */
+.bottom-nav {
+  view-transition-name: bottom-nav;
+}
+@keyframes panel-in-right {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes panel-out-left {
+  to {
+    transform: translateX(-25%);
+    filter: brightness(0.6);
+  }
+}
+@keyframes panel-in-left {
+  from {
+    transform: translateX(-25%);
+    filter: brightness(0.6);
+  }
+}
+@keyframes panel-out-right {
+  to {
+    transform: translateX(100%);
+  }
+}
+html[data-panel]::view-transition-old(root),
+html[data-panel]::view-transition-new(root) {
+  animation-duration: 340ms;
+  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+  mix-blend-mode: normal;
+}
+html[data-panel='forward']::view-transition-old(root) {
+  animation-name: panel-out-left;
+}
+html[data-panel='forward']::view-transition-new(root) {
+  animation-name: panel-in-right;
+  box-shadow: -12px 0 32px rgb(0 0 0 / 0.45);
+}
+html[data-panel='back']::view-transition-old(root) {
+  animation-name: panel-out-right;
+  z-index: 1;
+  box-shadow: -12px 0 32px rgb(0 0 0 / 0.45);
+}
+html[data-panel='back']::view-transition-new(root) {
+  animation-name: panel-in-left;
+}
+html[data-panel] .page-in,
+html[data-panel] .page-fwd-in,
+html[data-panel] .page-back-in {
+  animation: none;
+}
+
+/* The workout-done card arriving on Workouts. */
+@keyframes done-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.92);
+  }
+}
+.done-in {
+  animation: done-in 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  transform-origin: 50% 30%;
 }
 .appear {
   animation: appear 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -494,6 +579,8 @@ select.field option {
   .page-in,
   .page-out,
   .page-back-in,
+  .page-fwd-in,
+  .done-in,
   .appear,
   .intro-card,
   .intro-word,
@@ -506,4 +593,15 @@ select.field option {
   *::after {
     transition-duration: 0.01ms !important;
   }
+}
+
+/* Wheel picker (WheelPicker.tsx): rows snap to the centre band and fade towards the edges. */
+.wheel {
+  scroll-snap-type: y mandatory;
+  overscroll-behavior: contain;
+  mask-image: linear-gradient(to bottom, transparent, #000 32%, #000 68%, transparent);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 32%, #000 68%, transparent);
+}
+.wheel-row {
+  scroll-snap-align: center;
 }

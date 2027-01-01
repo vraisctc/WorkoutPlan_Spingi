@@ -1,8 +1,7 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useI18n } from '../lib/i18n'
 
 const KEY = 'install-tile-hidden'
-const EVENT = 'spingi:show-install'
 
 /** Running from the Home Screen already? Then there is nothing to teach. */
 export const isInstalled = () =>
@@ -12,12 +11,6 @@ const ua = () => navigator.userAgent
 const isIOS = () => /iPhone|iPad|iPod/.test(ua()) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
 const isIOSSafari = () => isIOS() && !/CriOS|FxiOS|EdgiOS|OPiOS|GSA\//.test(ua())
 const isAndroid = () => /Android/.test(ua())
-
-/** Profile → "How to install" brings the tile back. */
-export function showInstallTile() {
-  localStorage.removeItem(KEY)
-  window.dispatchEvent(new Event(EVENT))
-}
 
 // iOS-style glyphs, drawn here in the same 1.8 stroke as the nav (no Apple assets copied).
 const Glyph = ({ children }: { children: ReactNode }) => (
@@ -43,16 +36,12 @@ const AppGlyph = () => <img src="/icons/pwa-64x64.png" alt="" width={36} height=
 
 /**
  * Welcome tile for people still in the browser: a small version of the login art and the three
- * steps to put SPINGI on the Home Screen, each next to the icon they will look for.
+ * steps to put SPINGI on the Home Screen, each next to the icon they will look for. Shown before
+ * sign-up (`first`: install, then create the account in the app), and on Home in on-device mode.
  */
-export function InstallTile() {
+export function InstallTile({ first = false }: { first?: boolean }) {
   const { t } = useI18n()
   const [hidden, setHidden] = useState(() => isInstalled() || localStorage.getItem(KEY) === '1')
-  useEffect(() => {
-    const show = () => setHidden(isInstalled())
-    window.addEventListener(EVENT, show)
-    return () => window.removeEventListener(EVENT, show)
-  }, [])
   if (hidden) return null
 
   const hide = () => {
@@ -85,7 +74,7 @@ export function InstallTile() {
         <ol className="mt-3 flex flex-col gap-1">
           {steps.map(([icon, text], i) => (
             <li key={i} className="flex h-12 items-center gap-3 rounded-[10px] bg-white/[0.04] pr-3 pl-1.5">
-              <span className="w-4 text-center font-mono text-[13px] text-faint">{i + 1}</span>
+              <span className="w-4 text-center font-label text-[15px] text-faint">{i + 1}</span>
               {icon}
               <span className="min-w-0 flex-1 text-[15px] leading-tight">{text}</span>
             </li>
@@ -94,6 +83,7 @@ export function InstallTile() {
       ) : (
         <p className="mt-3 rounded-[10px] bg-white/[0.04] px-3 py-3 text-[15px]">{isAndroid() ? t('install.android') : t('install.safari')}</p>
       )}
+      {first && <p className="mt-3 px-1 text-[14px] leading-snug text-dim">{t('install.first')}</p>}
     </section>
   )
 }

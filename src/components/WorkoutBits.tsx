@@ -1,27 +1,27 @@
 import type { ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { PanelLink } from './PanelLink'
 import { useExercises } from '../lib/hooks'
 import { useI18n, type T } from '../lib/i18n'
 import type { Exercise, Workout, WorkoutItem } from '../lib/types'
-import { cx, estimateMinutes, isoWeekday } from '../lib/util'
+import { cx, estimateMinutes, formatSec, isoWeekday } from '../lib/util'
 import { flatExercises } from '../lib/workout'
 import { Avatar } from './Avatar'
 import { ExerciseMedia } from './ExerciseMedia'
 
 /** What one exercise asks for in a circuit round: "12 reps" or "30s". */
-export const circuitDose = (i: WorkoutItem, t: T) => (i.workSec ? `${i.workSec}s` : t('circuit.reps', { reps: i.reps || '—' }))
+export const circuitDose = (i: WorkoutItem, t: T) => (i.workSec ? formatSec(i.workSec) : t('circuit.reps', { reps: i.reps || '—' }))
 
 /** "Circuit · 3 rounds · 15s / 90s rest" */
 export const circuitMeta = (c: WorkoutItem, t: T) =>
-  [c.label || t('circuit.title'), t('circuit.roundsN', { n: c.sets }), t('circuit.rests', { a: c.restBetweenSec ?? 0, b: c.restSec })].join(' · ')
+  [c.label || t('circuit.title'), t('circuit.roundsN', { n: c.sets }), t('circuit.rests', { a: formatSec(c.restBetweenSec ?? 0), b: formatSec(c.restSec) })].join(' · ')
 
 export function prescription(i: WorkoutItem, t: T) {
   return [
-    `${i.sets} × ${i.workSec ? `${i.workSec}s` : i.reps || '—'}`,
+    `${i.sets} × ${i.workSec ? formatSec(i.workSec) : i.reps || '—'}`,
     i.rpe && `RPE ${i.rpe}`,
     i.targetWeight != null && `${i.targetWeight}`,
-    i.restSec ? t('workout.rest', { n: i.restSec }) : null,
-    i.restAfterSec != null && i.restAfterSec !== i.restSec ? t('workout.restAfter', { n: i.restAfterSec }) : null,
+    i.restSec ? t('workout.rest', { n: formatSec(i.restSec) }) : null,
+    i.restAfterSec != null && i.restAfterSec !== i.restSec ? t('workout.restAfter', { n: formatSec(i.restAfterSec) }) : null,
   ]
     .filter(Boolean)
     .join(' · ')
@@ -152,17 +152,17 @@ function ExerciseLine({ item, n, detail }: { item: WorkoutItem; n: string; detai
   const ex = byId.get(item.exerciseRef)
   return (
     <li>
-      <Link to={'/exercise/' + encodeURIComponent(item.exerciseRef)} className="flex h-[72px] items-center gap-3 px-1 active:opacity-75">
+      <PanelLink to={'/exercise/' + encodeURIComponent(item.exerciseRef)} className="flex h-[72px] items-center gap-3 px-1 active:opacity-75">
         {ex ? <ExerciseMedia exercise={ex} variant="thumb" className="h-[54px] w-[54px] shrink-0 rounded-[10px]" /> : <span className="h-[54px] w-[54px] shrink-0" />}
         <span className="min-w-0 flex-1">
           <span className="block truncate font-semibold">
-            <span className="mr-2 font-mono text-[13px] text-faint">{n}</span>
+            <span className="mr-2 font-label text-[15px] text-faint">{n}</span>
             {ex?.name ?? t('workout.unknown')}
           </span>
           <span className="meta block truncate">{detail}</span>
           {item.notes && <span className="block truncate text-[14px] text-faint">{item.notes}</span>}
         </span>
-      </Link>
+      </PanelLink>
     </li>
   )
 }
@@ -174,9 +174,9 @@ export function FloatingAction({ to, label, disabled }: { to: string; label: str
       className="pointer-events-none fixed inset-x-0 z-30 mx-auto flex max-w-xl justify-end px-4"
       style={{ bottom: 'calc(var(--nav-h) + max(env(safe-area-inset-bottom), 12px) + 14px)' }}
     >
-      <Link to={to} aria-disabled={disabled} className={cx('btn btn-primary pointer-events-auto h-12 px-6 text-[16px]', disabled && 'pointer-events-none opacity-40')}>
+      <PanelLink to={to} aria-disabled={disabled} className={cx('btn btn-primary pointer-events-auto h-12 px-6 text-[16px]', disabled && 'pointer-events-none opacity-40')}>
         {label}
-      </Link>
+      </PanelLink>
     </div>
   )
 }

@@ -1,10 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { PanelLink } from '../components/PanelLink'
 import { Avatar } from '../components/Avatar'
-import { showInstallTile } from '../components/InstallTile'
 import { ErrorNote, Page } from '../components/Page'
+import { Sheet } from '../components/Sheet'
+import { deleteAccount } from '../lib/account'
+import { haptic } from '../lib/haptics'
 import { useAuth } from '../lib/auth'
 import { db } from '../lib/db'
 import { useDefaultRest, useExercises, useUnit } from '../lib/hooks'
@@ -68,16 +70,12 @@ export default function Profile() {
           </Row>
         )}
       </div>
-      <div className="mt-3 flex gap-2">
-        <Link to="/" className="btn btn-ghost flex-1" onClick={showInstallTile}>
-          {t('profile.install')}
-        </Link>
-        {cloud && session && (
-          <button className="btn btn-ghost flex-1 text-warn" onClick={() => supabase!.auth.signOut()}>
-            {t('profile.signOut')}
-          </button>
-        )}
-      </div>
+      {cloud && session && (
+        <button className="btn btn-ghost mt-3 w-full" onClick={() => supabase!.auth.signOut()}>
+          {t('profile.signOut')}
+        </button>
+      )}
+      {(!cloud || session) && <DeleteAccount cloud={cloud} />}
 
       <h2 className="label mt-8 mb-2">{t('profile.credits')}</h2>
       <p className="text-[15px] font-semibold text-chalk">{t('profile.creator')}</p>
@@ -110,6 +108,7 @@ function Header({ profile, email }: { profile: ProfileT; email?: string }) {
   const { t } = useI18n()
   const qc = useQueryClient()
   const input = useRef<HTMLInputElement>(null)
+  const nameField = useRef<HTMLInputElement>(null)
   const [name, setName] = useState(profile.displayName)
   useEffect(() => setName(profile.displayName), [profile.displayName])
   const refresh = () => qc.invalidateQueries({ queryKey: ['profile'] })
@@ -142,6 +141,7 @@ function Header({ profile, email }: { profile: ProfileT; email?: string }) {
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <input
+            ref={nameField}
             className="display min-w-0 flex-1 bg-transparent text-[28px] leading-none outline-none placeholder:text-faint"
             value={name}
             placeholder={t('profile.namePh')}
@@ -149,9 +149,24 @@ function Header({ profile, email }: { profile: ProfileT; email?: string }) {
             onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && dirty && save.mutate()}
           />
-          {dirty && (
+          {dirty ? (
             <button className="btn btn-primary btn-sm" onClick={() => save.mutate()} disabled={save.isPending}>
               {t('save')}
+            </button>
+          ) : (
+            <button
+              className="-mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-dim active:text-chalk"
+              aria-label={t('profile.editName')}
+              onClick={() => {
+                const el = nameField.current
+                el?.focus()
+                el?.setSelectionRange(el.value.length, el.value.length)
+              }}
+            >
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M4 20h4.2L19.3 8.9a2.1 2.1 0 0 0 0-3L18.1 4.7a2.1 2.1 0 0 0-3 0L4 15.8z" />
+                <path d="m13.6 6.2 4.2 4.2" />
+              </svg>
             </button>
           )}
         </div>
@@ -172,9 +187,9 @@ function Stat({ label, value, to }: { label: string; value?: number; to?: string
   )
   const cls = 'glass flex h-[84px] flex-col justify-center px-3'
   return to ? (
-    <Link to={to} className={`${cls} active:opacity-75`}>
+    <PanelLink to={to} className={`${cls} active:opacity-75`}>
       {body}
-    </Link>
+    </PanelLink>
   ) : (
     <div className={cls}>{body}</div>
   )
@@ -215,5 +230,80 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
       <span>{label}</span>
       {children}
     </div>
+  )
+}
+
+/**
+ * Delete the account (cloud) or erase this phone's data (on-device mode): what goes, then type
+ * DELETE / ELIMINA to unlock the button. The app reloads to the sign-in screen afterwards.
+ */
+function DeleteAccount({ cloud }: { cloud: boolean }) {
+  const { t } = useI18n()
+  const [open, setOpen] = useState(false)
+  const [typed, setTyped] = useState('')
+  const del = useMutation({ mutationFn: deleteAccount, onSuccess: () => location.replace(cloud ? '/?deleted=1' : '/') })
+  const word = t('delete.word')
+  const ok = typed.trim().toLocaleUpperCase() === word
+  const k = cloud ? 'delete' : 'erase'
+  const items = cloud
+    ? [t('delete.i1'), t('delete.i2'), t('delete.i3'), t('delete.i4'), t('delete.i5')]
+    : [t('erase.i1'), t('erase.i2'), t('erase.i3')]
+  const close = () => {
+    if (del.isPending) return
+    setOpen(false)
+    setTyped('')
+    del.reset()
+  }
+
+  return (
+    <>
+      <button
+        className="btn btn-ghost mt-1 w-full text-warn"
+        onClick={() => {
+          haptic('tap')
+          setOpen(true)
+        }}
+      >
+        {t(`${k}.button`)}
+      </button>
+      <Sheet open={open} onClose={close} title={t(`${k}.title`)}>
+        <p className="text-[15px] text-dim">{t(`${k}.intro`)}</p>
+        <ul className="mt-3 flex flex-col gap-2 text-[15px]">
+          {items.map((i) => (
+            <li key={i} className="flex gap-2.5">
+              <span aria-hidden className="mt-[9px] h-1.5 w-1.5 shrink-0 rounded-full bg-warn" />
+              {i}
+            </li>
+          ))}
+        </ul>
+        {cloud && <p className="mt-3 text-[14px] text-faint">{t('delete.kept')}</p>}
+        <p className="mt-3 text-[15px] font-semibold text-chalk">{t('delete.permanent')}</p>
+        <label className="label mt-5 block" htmlFor="confirm-delete">
+          {t('delete.type', { word })}
+        </label>
+        <input
+          id="confirm-delete"
+          className="field mt-1.5"
+          value={typed}
+          placeholder={word}
+          autoCapitalize="characters"
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+          onChange={(e) => setTyped(e.target.value)}
+        />
+        <button
+          className="btn mt-4 w-full bg-warn font-semibold text-ink disabled:opacity-40"
+          disabled={!ok || del.isPending}
+          onClick={() => {
+            haptic('success')
+            del.mutate()
+          }}
+        >
+          {del.isPending ? t('delete.working') : t(`${k}.confirm`)}
+        </button>
+        <ErrorNote error={del.error} />
+      </Sheet>
+    </>
   )
 }

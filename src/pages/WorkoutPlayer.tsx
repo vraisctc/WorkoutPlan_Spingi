@@ -1,13 +1,14 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useParams } from 'react-router-dom'
 import { ExerciseMedia } from '../components/ExerciseMedia'
 import { Empty, Page, Skeleton } from '../components/Page'
 import { TimerBar, TimerDial, beep, tick, unlockAudio, wakeAudio } from '../components/RestTimer'
 import { TimerModePicker } from '../components/TimerModePicker'
 import { Sheet } from '../components/Sheet'
-import { goBack } from '../lib/back'
+import { usePanelNav } from '../lib/panel'
+import { haptic } from '../lib/haptics'
 import { db } from '../lib/db'
 import { useExerciseDetails, useExercises, useSetting, useUnit } from '../lib/hooks'
 import { afterUnit, firstUnit } from '../lib/flow'
@@ -17,7 +18,7 @@ import { useI18n } from '../lib/i18n'
 import { deleteLog, getWorkout, recentLogs, saveLog, saveSession } from '../lib/repo'
 import { addTime, remainingSec, startTimer, type Next, type TimerState, type Unit } from '../lib/timer'
 import type { SetLog, TimerMode, Workout, WorkoutItem, WorkoutSession } from '../lib/types'
-import { cx, formatDuration, uid } from '../lib/util'
+import { cx, formatDuration, formatSec, uid } from '../lib/util'
 import { circuitDose, prescription } from '../components/WorkoutBits'
 
 const TIMER_KEY = 'rest-timer'
@@ -77,7 +78,6 @@ export default function WorkoutPlayer() {
 
 function Player(props: { steps: WorkoutItem[]; session: WorkoutSession; index: number; setIndex: (n: number) => void; workoutTimer: TimerMode }) {
   const { steps, session, index, setIndex } = props
-  const nav = useNavigate()
   const qc = useQueryClient()
   const { t } = useI18n()
   const { byId } = useExercises()
@@ -91,6 +91,7 @@ function Player(props: { steps: WorkoutItem[]; session: WorkoutSession; index: n
   const [timerSheet, setTimerSheet] = useState(false)
   const [howTo, setHowTo] = useState<string | null>(null)
   const root = useRef<HTMLDivElement>(null)
+  const panel = usePanelNav()
   const [timer, setTimerState] = useState<TimerState | null>(() => JSON.parse(localStorage.getItem(TIMER_KEY) ?? 'null'))
   const setTimer = useCallback((t: TimerState | null) => {
     if (t) localStorage.setItem(TIMER_KEY, JSON.stringify(t))
@@ -156,7 +157,8 @@ function Player(props: { steps: WorkoutItem[]; session: WorkoutSession; index: n
       return startTimer(rest, at, { phase: 'rest', next })
     }
     if (mode === 'auto') return begin(next, at)
-    if (mode === 'wait' && next && next.step !== u.step) setIndex(next.step)
+    // A finished warm-up always moves on; otherwise only "On tap" walks to the next step.
+    if ((mode === 'wait' || steps[u.step]?.kind === 'warmup') && next && next.step !== u.step) setIndex(next.step)
     return null
   }
   /** A countdown reached zero (maybe long ago, while the phone was locked): handle it and what follows. */
@@ -166,7 +168,9 @@ function Player(props: { steps: WorkoutItem[]; session: WorkoutSession; index: n
       const end: number = cur.endsAt
       if (at - end < 2000) beep()
       if (cur.phase === 'work' && cur.unit) {
-        await logUnit(cur.unit, cur.unit.workSec ?? 0, itemOf(cur.unit)?.targetWeight ?? 0, end)
+        const u: Unit = cur.unit
+        // Logged by hand meanwhile (a warm-up ticked off early): don't log it twice.
+        if (!(await freshLogs()).some((l) => l.itemId === u.itemId && l.setNo === u.setNo)) await logUnit(u, u.workSec ?? 0, itemOf(u)?.targetWeight ?? 0, end)
         cur = await afterLogged(cur.unit, end)
       } else if (mode === 'auto') cur = begin(cur.next ?? null, end)
       else cur = { ...cur, ended: true }
@@ -197,6 +201,7 @@ function Player(props: { steps: WorkoutItem[]; session: WorkoutSession; index: n
   }, [timer, mode, setTimer])
 
   const startWork = (u: Unit) => {
+    haptic('tap')
     unlockAudio()
     setClock(null)
     setTimer(startTimer(u.workSec!, Date.now(), { phase: 'work', unit: u }))
@@ -207,6 +212,7 @@ function Player(props: { steps: WorkoutItem[]; session: WorkoutSession; index: n
     else setClock(Date.now())
   }
   const logged = async (u: Unit, weight: number, reps: number) => {
+    haptic('success')
     unlockAudio()
     const at = Date.now()
     await logUnit(u, reps, weight, at)
@@ -214,6 +220,7 @@ function Player(props: { steps: WorkoutItem[]; session: WorkoutSession; index: n
   }
   const skip = () => {
     if (!timer) return
+    haptic('tap')
     if (timer.phase === 'work') setTimer(null)
     else setTimer({ ...timer, endsAt: Date.now() })
   }
@@ -224,6 +231,7 @@ function Player(props: { steps: WorkoutItem[]; session: WorkoutSession; index: n
     mode === 'off'
       ? undefined
       : () => {
+          haptic('tap')
           unlockAudio()
           if (waitingNext === null) void finish()
           else setTimer(begin(waitingNext ?? null, Date.now()))
@@ -231,6 +239,7 @@ function Player(props: { steps: WorkoutItem[]; session: WorkoutSession; index: n
   const running = timer?.phase === 'work' && !timer.ended ? timer.unit : undefined
 
   const finish = async () => {
+    haptic('success')
     if (logs.length < totalSets && !confirm(t('player.unlogged'))) return
     const done = { ...session, finishedAt: new Date().toISOString() }
     await saveSession(done)
@@ -240,7 +249,7 @@ function Player(props: { steps: WorkoutItem[]; session: WorkoutSession; index: n
     if (pushOn) void clearAlarm().catch(() => {})
     localStorage.removeItem('setting:timer:' + session.id)
     qc.invalidateQueries({ queryKey: ['logs'] })
-    nav('/?done=' + session.id, { replace: true })
+    panel.back('/workouts?done=' + session.id, root.current, { replace: true })
   }
 
   // ── What the dial says ────────────────────────────────────────────────────
@@ -252,8 +261,13 @@ function Player(props: { steps: WorkoutItem[]; session: WorkoutSession; index: n
         : item.kind === 'circuit'
           ? item.label || t('circuit.title')
           : (byId.get(item.exerciseRef)?.name ?? t('player.exercise'))
-  const unitName = (u: Unit) => byId.get(u.exerciseRef)?.name ?? t('player.exercise')
-  const unitLabel = (u: Unit) => (steps[u.step]?.kind === 'circuit' ? t('circuit.round', { n: u.setNo, total: steps[u.step].sets }) : t('timer.setN', { n: u.setNo }))
+  const unitName = (u: Unit) => (u.exerciseRef === 'warmup' ? stepName(steps[u.step]) : (byId.get(u.exerciseRef)?.name ?? t('player.exercise')))
+  const unitLabel = (u: Unit) =>
+    steps[u.step]?.kind === 'circuit'
+      ? t('circuit.round', { n: u.setNo, total: steps[u.step].sets })
+      : steps[u.step]?.kind === 'warmup'
+        ? t('player.warmup')
+        : t('timer.setN', { n: u.setNo })
   let label = ''
   let sub: string | undefined
   if (timer?.phase === 'work') {
@@ -292,7 +306,7 @@ function Player(props: { steps: WorkoutItem[]; session: WorkoutSession; index: n
       <TimerDial timer={timer} now={now} clock={timer ? null : clock} label={label} sub={sub} go={!!timer?.ended && !onContinue}>
         {timer && !timer.ended && (
           <>
-            <button className={cx(pill, 'left-3')} onClick={() => setTimer(addTime(timer, 15, now))}>
+            <button className={cx(pill, 'left-3')} onClick={() => (haptic('tap'), setTimer(addTime(timer, 15, now)))}>
               +15s
             </button>
             <button className={cx(pill, 'right-3')} aria-label={timer.phase === 'work' ? t('timer.stop') : undefined} onClick={skip}>
@@ -313,10 +327,10 @@ function Player(props: { steps: WorkoutItem[]; session: WorkoutSession; index: n
       </TimerDial>
     ) : null
   // Nothing running: a Start pill over the demo when the timer is on (or the set is timed).
-  const startable = !timer && clock == null && cur && (mode !== 'off' || (step.kind === 'exercise' && cur.workSec)) && !(step.kind === 'circuit' && cur.workSec)
+  const startable = !timer && clock == null && cur && (mode !== 'off' || (step.kind !== 'circuit' && cur.workSec)) && !(step.kind === 'circuit' && cur.workSec)
   const start = startable ? (
-    <button className="btn btn-primary btn-bar absolute bottom-3 left-3 shadow-lg" onClick={() => startUnit(cur)}>
-      ▶ {cur.workSec ? t('player.startTimed', { n: cur.workSec }) : step.kind === 'circuit' ? t('timer.start') : t('timer.startSet', { n: cur.setNo })}
+    <button className="btn btn-primary btn-bar absolute bottom-3 left-3 shadow-lg" onClick={() => (haptic('tap'), startUnit(cur))}>
+      ▶ {cur.workSec ? t('player.startTimed', { n: formatSec(cur.workSec) }) : step.kind === 'circuit' ? t('timer.start') : t('timer.startSet', { n: cur.setNo })}
     </button>
   ) : null
   const left = timer ? remainingSec(timer, now) : clock != null ? (now - clock) / 1000 : 0
@@ -326,12 +340,12 @@ function Player(props: { steps: WorkoutItem[]; session: WorkoutSession; index: n
     <div ref={root} className="mx-auto max-w-xl px-4 pb-48">
       <header className="pt-safe sticky top-0 z-20 -mx-4 bg-ink/80 px-4 pb-2 backdrop-blur-xl">
         <div className="flex h-14 items-center gap-2">
-          <button className="btn btn-bar" onClick={() => goBack(root.current, () => nav('/'))}>
+          <button className="btn btn-bar" onClick={() => panel.back(undefined, root.current)}>
             {t('player.exit')}
           </button>
           <button className="min-w-0 flex-1 text-left" onClick={() => setOverview(true)}>
             <span className="block truncate font-semibold">{session.title}</span>
-            <span className="block truncate font-mono text-xs text-dim">
+            <span className="block truncate font-label text-[15px] text-dim">
               {t('player.progress', { time: elapsed, done: logs.length, total: totalSets, step: index + 1, steps: steps.length })}
             </span>
           </button>
@@ -365,7 +379,10 @@ function Player(props: { steps: WorkoutItem[]; session: WorkoutSession; index: n
       </header>
 
       {step.kind === 'warmup' ? (
-        <WarmupStep item={step} session={session} logs={logs} onNext={() => go(Math.min(index + 1, steps.length - 1))} />
+        <WarmupStep key={step.id} item={step} session={session} logs={logs} stage={stage} onNext={() => {
+            if (timer?.unit?.itemId === step.id) setTimer(null)
+            go(Math.min(index + 1, steps.length - 1))
+          }} />
       ) : step.kind === 'circuit' ? (
         <CircuitStep key={step.id} item={step} stepIndex={index} logs={logs} running={running} stage={stage} onHowTo={setHowTo} onLog={logged} onStart={startWork} onUndo={(id) => deleteLog(id)} />
       ) : (
@@ -393,8 +410,8 @@ function Player(props: { steps: WorkoutItem[]; session: WorkoutSession; index: n
           )}
         </div>
       </div>
-      {/* A warmup has no demo to swap for the dial: the timer shows as a bar there. */}
-      {step.kind === 'warmup' && (
+      {/* An untimed warmup has no stage for the dial: the timer shows as a bar there. */}
+      {step.kind === 'warmup' && !step.workSec && (
         <TimerBar timer={timer} now={now} clock={timer ? null : clock} onChange={setTimer} onSkip={skip} continueLabel={continueLabel} onContinue={onContinue} />
       )}
 
@@ -423,6 +440,7 @@ function AlertsSwitch({ on, onChange }: { on: boolean; onChange: (on: boolean) =
   const state = pushState(on)
   if (state === 'unavailable') return null
   const toggle = async () => {
+    haptic('tap')
     setBusy(true)
     setError('')
     try {
@@ -469,7 +487,7 @@ function Stage({ media, dial, start, chip, phase }: { media: ReactNode; dial: Re
       {dial && !demo ? dial : (media ?? null)}
       {dial && (
         <button
-          className="absolute top-2.5 right-2.5 min-h-9 rounded-full bg-ink/75 px-3.5 font-mono text-[13px] text-chalk backdrop-blur-md"
+          className="absolute top-2.5 right-2.5 min-h-9 rounded-full bg-ink/75 px-3.5 font-label text-[15px] text-chalk backdrop-blur-md"
           aria-label={demo ? t('timer.show') : t('timer.demo')}
           onClick={() => setDemoIn(demo ? null : phase)}
         >
@@ -497,7 +515,7 @@ function HowToSheet({ exerciseRef, onClose }: { exerciseRef: string | null; onCl
         <ol className="mt-3 flex flex-col gap-2">
           {details.instructions.map((s, i) => (
             <li key={i} className="tile flex gap-3 px-4 py-3 leading-relaxed">
-              <span className="w-5 shrink-0 pt-0.5 font-mono text-[14px] text-faint">{i + 1}</span>
+              <span className="w-5 shrink-0 pt-0.5 font-label text-[16px] text-faint">{i + 1}</span>
               <span>{s}</span>
             </li>
           ))}
@@ -527,20 +545,29 @@ function OverviewRow({ item, name, n, current, done, onClick }: { item: WorkoutI
     <li>
       <button className={cx('tile flex min-h-14 w-full items-center gap-3 py-2 pr-4 pl-2 text-left', current && 'is-selected')} onClick={onClick}>
         {ref ? <Thumb exerciseRef={ref} /> : <span className="h-10 w-10 shrink-0" />}
-        <span className="w-5 shrink-0 font-mono text-xs text-faint">{n}</span>
+        <span className="w-5 shrink-0 font-label text-[15px] text-faint">{n}</span>
         <span className={cx('min-w-0 flex-1 truncate', current && 'font-semibold')}>{name}</span>
-        {total > 0 && <span className={cx('font-mono text-xs', done >= total ? 'text-blue' : 'text-dim')}>{done}/{total}</span>}
+        {total > 0 && <span className={cx('font-label text-[15px]', done >= total ? 'text-blue' : 'text-dim')}>{done}/{total}</span>}
       </button>
     </li>
   )
 }
 
-function WarmupStep({ item, session, logs, onNext }: { item: WorkoutItem; session: WorkoutSession; logs: SetLog[]; onNext: () => void }) {
+/** A warm-up: its name, and for a timed one the stage with the countdown (it logs itself at zero). */
+function WarmupStep(props: { item: WorkoutItem; session: WorkoutSession; logs: SetLog[]; stage: StepProps['stage']; onNext: () => void }) {
+  const { item, session, logs, onNext } = props
   const done = logs.some((l) => l.itemId === item.id)
   const { t } = useI18n()
+  const art = item.workSec ? (
+    <div className="flex h-full w-full flex-col items-center justify-center bg-[radial-gradient(120%_90%_at_50%_0%,rgba(178,60,255,.28),transparent_70%)]">
+      <span className="display text-[64px] leading-none">{formatSec(item.workSec)}</span>
+      <span className="label mt-2">{t('player.warmup')}</span>
+    </div>
+  ) : null
   return (
-    <section className="py-10 text-center">
-      <p className="label">{t('player.warmup')}</p>
+    <section className={cx('text-center', item.workSec ? 'pt-2 pb-10' : 'py-10')}>
+      {art && props.stage(art)}
+      <p className={cx('label', art && 'mt-6')}>{t('player.warmup')}</p>
       <p className="display mt-2 text-[30px]">{item.label}</p>
       <button
         className={cx('btn mt-8 w-full', !done && 'btn-primary')}
@@ -595,7 +622,7 @@ function ExerciseStep({ item, session, logs, stepIndex, running, stage, onHowTo,
       <div className="mt-3 flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <h1 className="display text-[28px] leading-none">{ex?.name ?? t('player.exercise')}</h1>
-          <p className="mt-1.5 font-mono text-[15px] text-dim">{prescription(item, t)}</p>
+          <p className="mt-1.5 font-label text-[17px] text-dim">{prescription(item, t)}</p>
         </div>
         {ex && (
           <button className="btn btn-bar" onClick={() => onHowTo(ex.id)}>
@@ -663,7 +690,7 @@ function CircuitStep({ item, stepIndex, logs, running, stage, onHowTo, onLog, on
           <div className="mt-1.5 flex items-start gap-2">
             <div className="min-w-0 flex-1">
               <h1 className="display text-[28px] leading-none">{ex?.name ?? t('player.exercise')}</h1>
-              <p className="mt-1.5 font-mono text-[15px] text-dim">{circuitDose(kid, t)}</p>
+              <p className="mt-1.5 font-label text-[17px] text-dim">{circuitDose(kid, t)}</p>
             </div>
             {ex && (
               <button className="btn btn-bar" onClick={() => onHowTo(ex.id)}>
@@ -686,7 +713,7 @@ function CircuitStep({ item, stepIndex, logs, running, stage, onHowTo, onLog, on
           return (
             <li key={k.id} className={cx('tile flex h-14 items-center gap-3 pr-2 pl-2', on && 'is-selected')}>
               <Thumb exerciseRef={k.exerciseRef} />
-              <span className="w-3 shrink-0 font-mono text-xs text-faint">{String.fromCharCode(97 + i)}</span>
+              <span className="w-3 shrink-0 font-label text-[15px] text-faint">{String.fromCharCode(97 + i)}</span>
               <span className={cx('min-w-0 flex-1 truncate', on && 'font-semibold')}>{byId.get(k.exerciseRef)?.name ?? t('player.exercise')}</span>
               <span className="meta shrink-0">{circuitDose(k, t)}</span>
               <button
@@ -712,18 +739,18 @@ function CircuitInput({ kid, unitLabel, running, onDone, onStart }: { kid: Worko
   if (kid.workSec)
     return (
       <button className="btn btn-primary mt-4 w-full" disabled={running} onClick={onStart}>
-        {running ? `${kid.workSec}s…` : t('player.startTimed', { n: kid.workSec })}
+        {running ? `${formatSec(kid.workSec!)}…` : t('player.startTimed', { n: formatSec(kid.workSec!) })}
       </button>
     )
   return (
     <div className="mt-4 grid grid-cols-[1fr_1fr_1.3fr] items-end gap-2">
       <label>
         <span className="label">{unitLabel}</span>
-        <input className="field mt-1 px-1 text-center font-mono" inputMode="decimal" value={weight} placeholder="0" onChange={(e) => setWeight(e.target.value.replace(',', '.'))} />
+        <input className="field mt-1 px-1 text-center font-label text-[19px] font-semibold" inputMode="decimal" value={weight} placeholder="0" onChange={(e) => setWeight(e.target.value.replace(',', '.'))} />
       </label>
       <label>
         <span className="label">{t('player.reps')}</span>
-        <input className="field mt-1 px-1 text-center font-mono" inputMode="numeric" value={reps} placeholder="0" onChange={(e) => setReps(e.target.value)} />
+        <input className="field mt-1 px-1 text-center font-label text-[19px] font-semibold" inputMode="numeric" value={reps} placeholder="0" onChange={(e) => setReps(e.target.value)} />
       </label>
       <button className="btn btn-primary" onClick={() => onDone(Number(weight) || 0, parseInt(reps, 10) || 0)}>
         {t('done')}
@@ -756,10 +783,10 @@ function SetRow(props: {
   const done = !!log
   return (
     <li className={cx('tile py-1.5', SET_GRID, props.current && 'is-selected')}>
-      <span className={cx('font-mono text-sm', done ? 'text-blue' : props.current ? 'text-chalk' : 'text-dim')}>{props.n}</span>
-      <span className="truncate font-mono text-xs text-faint">{prev ? (workSec ? `${prev.reps}s` : `${prev.weight}×${prev.reps}`) : '—'}</span>
+      <span className={cx('font-label text-[16px]', done ? 'text-blue' : props.current ? 'text-chalk' : 'text-dim')}>{props.n}</span>
+      <span className="truncate font-label text-[15px] text-faint">{prev ? (workSec ? `${prev.reps}s` : `${prev.weight}×${prev.reps}`) : '—'}</span>
       <input
-        className={cx('field px-1 py-2.5 text-center font-mono', done && 'opacity-60')}
+        className={cx('field px-1 py-2.5 text-center font-label text-[19px] font-semibold', done && 'opacity-60')}
         inputMode="decimal"
         value={weight}
         disabled={done}
@@ -768,10 +795,10 @@ function SetRow(props: {
         onChange={(e) => setWeight(e.target.value.replace(',', '.'))}
       />
       {workSec ? (
-        <span className={cx('text-center font-mono', done ? 'text-dim' : 'text-chalk')}>{workSec}s</span>
+        <span className={cx('text-center font-label text-[19px] font-semibold', done ? 'text-dim' : 'text-chalk')}>{formatSec(workSec)}</span>
       ) : (
         <input
-          className={cx('field px-1 py-2.5 text-center font-mono', done && 'opacity-60')}
+          className={cx('field px-1 py-2.5 text-center font-label text-[19px] font-semibold', done && 'opacity-60')}
           inputMode="numeric"
           value={reps}
           disabled={done}
@@ -781,7 +808,7 @@ function SetRow(props: {
         />
       )}
       <button
-        aria-label={done ? t('player.undoSet', { n: props.n }) : workSec ? t('player.startTimed', { n: workSec }) : t('player.logSet', { n: props.n })}
+        aria-label={done ? t('player.undoSet', { n: props.n }) : workSec ? t('player.startTimed', { n: formatSec(workSec) }) : t('player.logSet', { n: props.n })}
         aria-pressed={done}
         disabled={props.running}
         className={cx('h-11 w-11 rounded-full font-bold', done ? 'bg-blue text-white' : props.running ? 'bg-[image:var(--brand)] text-white' : props.current ? 'bg-white/15 text-chalk' : 'bg-white/8 text-faint')}

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { InstallTile } from '../components/InstallTile'
 import { ErrorNote } from '../components/Page'
 import { LANGS, useI18n, type T } from '../lib/i18n'
 import { supabase } from '../lib/supabase'
@@ -14,6 +15,12 @@ export default function Login({ reason }: { reason?: string }) {
   const [stage, setStage] = useState<'intro' | 'form'>('intro')
   const intro = stage === 'intro'
   const { t, lang, setLang } = useI18n()
+  // After "Delete account" the app reloads here with ?deleted=1: say so once.
+  const [deleted] = useState(() => {
+    const on = new URLSearchParams(location.search).has('deleted')
+    if (on) history.replaceState(history.state, '', location.pathname)
+    return on
+  })
 
   return (
     <div className="pt-safe pb-safe relative mx-auto flex min-h-dvh max-w-sm flex-col items-center px-6">
@@ -23,7 +30,7 @@ export default function Login({ reason }: { reason?: string }) {
             key={l}
             aria-pressed={l === lang}
             onClick={() => setLang(l)}
-            className={cx('h-8 rounded-full px-3 font-mono text-[12px] uppercase', l === lang ? 'bg-white/15 text-chalk' : 'text-faint')}
+            className={cx('h-8 rounded-full px-3 font-label text-[14px] uppercase', l === lang ? 'bg-white/15 text-chalk' : 'text-faint')}
           >
             {l}
           </button>
@@ -49,6 +56,11 @@ export default function Login({ reason }: { reason?: string }) {
 
       {intro ? (
         <div className="intro-cta w-full pt-2 pb-12">
+          {deleted && (
+            <p className="glass mb-3 px-4 py-3 text-center text-[15px] text-dim" role="status">
+              {t('login.deleted')}
+            </p>
+          )}
           <button className="btn btn-primary h-14 w-full text-lg" onClick={() => setStage('form')} autoFocus>
             {t('login.cta')}
           </button>
@@ -87,6 +99,8 @@ function AuthForm({ reason }: { reason?: string }) {
 
   return (
     <div className="intro-form w-full pt-4 pb-12">
+      {/* New people, still in Safari: install first (a Safari sign-in doesn't reach the Home Screen app). */}
+      {signup && <InstallTile first />}
       <h1 className="display text-center text-[28px]">{signup ? t('login.create') : t('login.welcome')}</h1>
       <p className="mt-1 text-center text-dim">{reason ?? t('login.tagline')}</p>
 

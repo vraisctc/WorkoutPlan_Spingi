@@ -23,7 +23,7 @@ export function WorkoutDone({ sessionId, onClose }: { sessionId: string; onClose
   const sets = logs.filter((l) => l.exerciseRef !== 'warmup').length
 
   return (
-    <section className="workout-card is-selected appear relative mb-6 flex aspect-square w-full flex-col overflow-hidden p-5" aria-label={t('done.great')}>
+    <section className="workout-card is-selected done-in relative mb-6 flex aspect-square w-full flex-col overflow-hidden p-5" aria-label={t('done.great')}>
       <button className="btn btn-bar absolute top-4 right-4 w-10 px-0" aria-label={t('done.close')} onClick={onClose}>
         ✕
       </button>

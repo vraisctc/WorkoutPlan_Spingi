@@ -61,3 +61,20 @@ describe('afterUnit', () => {
     expect(afterUnit(plain, { step: 0, itemId: 'p', exerciseRef: 'p', setNo: 2 }, [log('p', 1), log('p', 2)]).rest).toBe(60)
   })
 })
+
+describe('timed warm-up', () => {
+  const warm: WorkoutItem = { id: 'w', kind: 'warmup', exerciseRef: '', label: 'Row', sets: 1, reps: '', restSec: 0, workSec: 300 }
+  const plain: WorkoutItem = { ...warm, id: 'p', workSec: undefined }
+  const s2 = [warm, ex('x')]
+  it('is a unit with its time until it is logged; untimed ones are not', () => {
+    expect(firstUnit(s2, 0, [])).toMatchObject({ step: 0, itemId: 'w', exerciseRef: 'warmup', setNo: 1, workSec: 300 })
+    expect(firstUnit(s2, 0, [log('w', 1)])).toBeNull()
+    expect(firstUnit([plain], 0, [])).toBeNull()
+  })
+  it('moves straight on to the first exercise when it ends', () => {
+    expect(afterUnit(s2, { step: 0, itemId: 'w', exerciseRef: 'warmup', setNo: 1, workSec: 300 }, [log('w', 1)])).toEqual({
+      next: { step: 1, unit: expect.objectContaining({ itemId: 'x', setNo: 1 }) },
+      rest: 0,
+    })
+  })
+})

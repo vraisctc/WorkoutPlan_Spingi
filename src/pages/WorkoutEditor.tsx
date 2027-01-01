@@ -4,13 +4,15 @@ import { CSS } from '@dnd-kit/utilities'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
+import { DurationRow } from '../components/DurationRow'
 import { ExerciseList } from '../components/ExerciseList'
 import { ExerciseMedia } from '../components/ExerciseMedia'
 import { Empty, ErrorNote, Page, Skeleton } from '../components/Page'
 import { Sheet, useSheetValue } from '../components/Sheet'
 import { circuitDose, prescription, workoutMeta } from '../components/WorkoutBits'
 import { useAuth } from '../lib/auth'
-import { goBack } from '../lib/back'
+import { usePanelNav } from '../lib/panel'
+import { haptic } from '../lib/haptics'
 import { useDefaultRest, useExercises, useUnit } from '../lib/hooks'
 import { useI18n } from '../lib/i18n'
 import { deleteWorkout, draftWorkout, getWorkout, saveWorkout } from '../lib/repo'
@@ -60,6 +62,7 @@ function Editor({ initial, isNew }: { initial: Workout; isNew: boolean }) {
   const [picker, setPicker] = useState<null | { mode: 'add' } | { mode: 'circuit'; sel: string[] } | { mode: 'into'; circuit: string }>(null)
   const [share, setShare] = useState(false)
   const root = useRef<HTMLDivElement>(null)
+  const panel = usePanelNav()
   const [open, setOpen] = useState<string | null>(null)
   const dirty = !saved || !same(saved, w)
   const [shareShown, shareOpen] = useSheetValue(share ? saved : null)
@@ -87,13 +90,13 @@ function Editor({ initial, isNew }: { initial: Workout; isNew: boolean }) {
     mutationFn: () => deleteWorkout(w.id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['workouts'] })
-      nav('/workouts', { replace: true })
+      panel.back('/workouts', root.current, { replace: true })
     },
   })
 
   const leave = () => {
     if (dirty && (saved || w.items.length || w.title) && !confirm(t('editor.discard'))) return
-    goBack(root.current, () => nav(saved ? `/workouts?w=${saved.id}` : '/workouts'))
+    panel.back(saved ? `/workouts?w=${saved.id}` : '/workouts', root.current)
   }
   const addItem = (item: Partial<WorkoutItem> & Pick<WorkoutItem, 'kind'>) =>
     setW((cur) => ({ ...cur, items: [...cur.items, { id: uid(), exerciseRef: '', sets: 3, reps: '10', restSec: defaultRest, ...item }] }))
@@ -181,7 +184,7 @@ function Editor({ initial, isNew }: { initial: Workout; isNew: boolean }) {
             <button
               key={d}
               aria-pressed={on}
-              className="chip px-0 text-center font-mono text-[13px]"
+              className="chip px-0 text-center font-label text-[15px]"
               onClick={() =>
                 setW((cur) => ({
                   ...cur,
@@ -198,7 +201,7 @@ function Editor({ initial, isNew }: { initial: Workout; isNew: boolean }) {
       <TimerChoice mode={w.timer ?? 'off'} onChange={(timer) => setW((cur) => ({ ...cur, timer }))} />
 
       <h2 className="label mt-6 mb-2">{t('editor.exercises')}</h2>
-      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={() => haptic('tap')} onDragEnd={onDragEnd}>
         <SortableContext items={w.items.map((i) => i.id)} strategy={verticalListSortingStrategy}>
           <ul className="flex flex-col gap-2">
             {w.items.map((item) => (
@@ -279,10 +282,13 @@ function ItemRow(props: {
   const { t } = useI18n()
   const [unit] = useUnit()
   const ex = byId.get(item.exerciseRef)
+  // Which duration wheel is open (one at a time).
+  const [row, setRow] = useState<string | null>(null)
+  const toggle = (k: string) => setRow((r) => (r === k ? null : k))
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: item.id })
   const style = { transform: CSS.Transform.toString(transform), transition, zIndex: isDragging ? 10 : undefined }
   const handle = (
-    <button className="cursor-grab touch-none px-1.5 py-3 font-mono text-faint" aria-label={t('editor.drag')} {...attributes} {...listeners}>
+    <button className="cursor-grab touch-none px-1.5 py-3 font-label text-faint" aria-label={t('editor.drag')} {...attributes} {...listeners}>
       ⋮⋮
     </button>
   )
@@ -295,17 +301,31 @@ function ItemRow(props: {
   if (item.kind === 'circuit')
     return (
       <li ref={setNodeRef} style={style} className={cx('glass pb-3', isDragging && 'opacity-90')}>
-        <CircuitEditor item={item} n={props.n} handle={handle} remove={remove} onChange={props.onChange} onAdd={props.onAddTo} />
+        <CircuitEditor item={item} n={props.n} handle={handle} remove={remove} onChange={props.onChange} onAdd={props.onAddTo} row={row} toggle={toggle} />
       </li>
     )
 
   if (item.kind !== 'exercise')
     return (
-      <li ref={setNodeRef} style={style} className="glass flex h-[56px] items-center gap-2 pr-2">
-        {handle}
-        <span className="label w-16 shrink-0">{item.kind === 'warmup' ? t('editor.warmup') : t('editor.divider')}</span>
-        <input className="min-w-0 flex-1 bg-transparent outline-none" value={item.label ?? ''} onChange={(e) => props.onChange({ label: e.target.value })} />
-        {remove}
+      <li ref={setNodeRef} style={style} className="glass">
+        <div className="flex h-[56px] items-center gap-2 pr-2">
+          {handle}
+          <span className="label w-16 shrink-0">{item.kind === 'warmup' ? t('editor.warmup') : t('editor.divider')}</span>
+          <input className="min-w-0 flex-1 bg-transparent outline-none" value={item.label ?? ''} onChange={(e) => props.onChange({ label: e.target.value })} />
+          {remove}
+        </div>
+        {item.kind === 'warmup' && (
+          <div className="mx-2 mb-2 overflow-hidden rounded-[12px] bg-white/[0.04]">
+            <DurationRow
+              label={t('editor.time')}
+              zero="noTimer"
+              value={item.workSec ?? 0}
+              open={row === 'time'}
+              onToggle={() => toggle('time')}
+              onChange={(v) => props.onChange({ workSec: v || undefined })}
+            />
+          </div>
+        )}
       </li>
     )
 
@@ -316,34 +336,55 @@ function ItemRow(props: {
         {ex ? <ExerciseMedia exercise={ex} variant="thumb" className="h-[54px] w-[54px] shrink-0" /> : <span className="h-[54px] w-[54px]" />}
         <button className="min-w-0 flex-1 text-left" onClick={props.onToggle}>
           <span className="block truncate font-semibold">
-            <span className="mr-2 font-mono text-[13px] text-faint">{props.n}</span>
+            <span className="mr-2 font-label text-[15px] text-faint">{props.n}</span>
             {ex?.name ?? t('workout.unknown')}
           </span>
           <span className="meta block truncate">{prescription(item, t)}</span>
         </button>
       </div>
       {props.open && (
-        <div className="grid grid-cols-4 gap-2 px-3 pb-3">
-          <div className="col-span-4">
-            <ModeSwitch item={item} onChange={props.onChange} />
+        <div className="appear px-2 pb-3">
+          <div className="divide-y divide-white/[0.06] overflow-hidden rounded-[14px] bg-white/[0.04]">
+            <SettingRow label={t('editor.goal')}>
+              <div className="w-[168px]">
+                <ModeSwitch item={item} small onChange={(p) => (setRow(p.workSec ? 'work' : null), props.onChange(p))} />
+              </div>
+            </SettingRow>
+            <SettingRow label={t('editor.sets')}>
+              <Stepper value={item.sets} min={1} onChange={(v) => props.onChange({ sets: v })} />
+            </SettingRow>
+            {item.workSec ? (
+              <DurationRow label={t('editor.workSec')} min={5} value={item.workSec} open={row === 'work'} onToggle={() => toggle('work')} onChange={(v) => props.onChange({ workSec: v })} />
+            ) : (
+              <SettingRow label={t('editor.reps')}>
+                <ValueInput value={item.reps} placeholder="8-12" onChange={(v) => props.onChange({ reps: v })} />
+              </SettingRow>
+            )}
+            <SettingRow label={t('editor.weight')}>
+              <ValueInput
+                value={item.targetWeight?.toString() ?? ''}
+                inputMode="decimal"
+                suffix={unit}
+                onChange={(v) => props.onChange({ targetWeight: v ? Number(v.replace(',', '.')) || 0 : undefined })}
+              />
+            </SettingRow>
+            <DurationRow label={t('editor.restSec')} value={item.restSec} open={row === 'rest'} onToggle={() => toggle('rest')} onChange={(v) => props.onChange({ restSec: v })} />
+            <DurationRow
+              label={t('editor.restAfterEx')}
+              value={item.restAfterSec ?? item.restSec}
+              open={row === 'after'}
+              onToggle={() => toggle('after')}
+              onChange={(v) => props.onChange({ restAfterSec: v })}
+            />
+            <SettingRow label={t('editor.rpe')}>
+              <ValueInput value={item.rpe ?? ''} placeholder="—" onChange={(v) => props.onChange({ rpe: v || undefined })} />
+            </SettingRow>
+            <label className="block px-3 pt-3 pb-3">
+              <span className="text-[15px]">{t('editor.notes')}</span>
+              <textarea className="field mt-2" rows={2} value={item.notes ?? ''} placeholder={t('editor.itemNotesPh')} onChange={(e) => props.onChange({ notes: e.target.value || undefined })} />
+            </label>
           </div>
-          <NumField label={t('editor.sets')} value={item.sets} onChange={(v) => props.onChange({ sets: v })} />
-          {item.workSec ? (
-            <NumField label={t('editor.workSec')} value={item.workSec} step={5} onChange={(v) => props.onChange({ workSec: Math.max(5, v) })} />
-          ) : (
-            <TextField label={t('editor.reps')} value={item.reps} onChange={(v) => props.onChange({ reps: v })} />
-          )}
-          <TextField label={t('editor.rpe')} value={item.rpe ?? ''} onChange={(v) => props.onChange({ rpe: v || undefined })} />
-          <TextField label={unit} value={item.targetWeight?.toString() ?? ''} inputMode="decimal" onChange={(v) => props.onChange({ targetWeight: v ? Number(v.replace(',', '.')) || 0 : undefined })} />
-          <div className="col-span-4 grid grid-cols-2 items-end gap-2">
-            <NumField label={t('editor.restSec')} value={item.restSec} step={15} onChange={(v) => props.onChange({ restSec: v })} />
-            <NumField label={t('editor.restAfterEx')} value={item.restAfterSec ?? item.restSec} step={15} onChange={(v) => props.onChange({ restAfterSec: v })} />
-          </div>
-          <label className="col-span-4">
-            <span className="label">{t('editor.notes')}</span>
-            <textarea className="field mt-1" rows={2} value={item.notes ?? ''} placeholder={t('editor.itemNotesPh')} onChange={(e) => props.onChange({ notes: e.target.value || undefined })} />
-          </label>
-          <button className="btn btn-ghost btn-sm col-span-4 text-warn" onClick={props.onRemove}>
+          <button className="btn btn-ghost btn-sm mt-2 w-full text-warn" onClick={props.onRemove}>
             {t('editor.removeExercise')}
           </button>
         </div>
@@ -361,7 +402,7 @@ function TimerChoice({ mode, onChange }: { mode: TimerMode; onChange: (m: TimerM
       <h2 className="label mb-2">{t('timer.title')}</h2>
       <div className="grid grid-cols-3 gap-1.5" role="group" aria-label={t('timer.title')}>
         {(['off', 'auto', 'wait'] as const).map((m) => (
-          <button key={m} aria-pressed={mode === m} className="chip text-center" onClick={() => onChange(m)}>
+          <button key={m} aria-pressed={mode === m} className="chip text-center" onClick={() => (haptic('tap'), onChange(m))}>
             {short[m]}
           </button>
         ))}
@@ -378,10 +419,10 @@ function ModeSwitch({ item, onChange, small }: { item: WorkoutItem; onChange: (p
   const chip = cx('chip flex-1 justify-center', small && 'min-h-0 px-2.5 py-1 text-[13px]')
   return (
     <div className="flex gap-1.5" role="group">
-      <button className={chip} aria-pressed={!timed} onClick={() => onChange({ workSec: undefined })}>
+      <button className={chip} aria-pressed={!timed} onClick={() => (haptic('tap'), onChange({ workSec: undefined }))}>
         {t('editor.modeReps')}
       </button>
-      <button className={chip} aria-pressed={timed} onClick={() => onChange({ workSec: item.workSec || 30 })}>
+      <button className={chip} aria-pressed={timed} onClick={() => (haptic('tap'), onChange({ workSec: item.workSec || 30 }))}>
         {t('editor.modeTime')}
       </button>
     </div>
@@ -396,8 +437,10 @@ function CircuitEditor(props: {
   remove: ReactNode
   onChange: (p: Partial<WorkoutItem>) => void
   onAdd: () => void
+  row: string | null
+  toggle: (k: string) => void
 }) {
-  const { item, onChange } = props
+  const { item, onChange, row, toggle } = props
   const { t } = useI18n()
   const { byId } = useExercises()
   const kids = item.children ?? []
@@ -408,7 +451,7 @@ function CircuitEditor(props: {
     <>
       <div className="flex h-[56px] items-center gap-2 pr-2">
         {props.handle}
-        <span className="mr-0.5 font-mono text-[13px] text-faint">{props.n}</span>
+        <span className="mr-0.5 font-label text-[15px] text-faint">{props.n}</span>
         <input
           className="min-w-0 flex-1 bg-transparent font-semibold outline-none placeholder:text-chalk"
           value={item.label ?? ''}
@@ -418,10 +461,12 @@ function CircuitEditor(props: {
         />
         {props.remove}
       </div>
-      <div className="grid grid-cols-3 items-end gap-2 px-3">
-        <NumField label={t('editor.rounds')} value={item.sets} onChange={(v) => onChange({ sets: Math.max(1, v) })} />
-        <NumField label={t('editor.restBetween')} value={item.restBetweenSec ?? 0} step={5} onChange={(v) => onChange({ restBetweenSec: v })} />
-        <NumField label={t('editor.restAfter')} value={item.restSec} step={15} onChange={(v) => onChange({ restSec: v })} />
+      <div className="mx-2 divide-y divide-white/[0.06] overflow-hidden rounded-[14px] bg-white/[0.04]">
+        <SettingRow label={t('editor.rounds')}>
+          <Stepper value={item.sets} min={1} onChange={(v) => onChange({ sets: v })} />
+        </SettingRow>
+        <DurationRow label={t('editor.restBetween')} value={item.restBetweenSec ?? 0} open={row === 'short'} onToggle={() => toggle('short')} onChange={(v) => onChange({ restBetweenSec: v })} />
+        <DurationRow label={t('editor.restAfter')} value={item.restSec} open={row === 'round'} onToggle={() => toggle('round')} onChange={(v) => onChange({ restSec: v })} />
       </div>
       <ol className="mt-3 flex flex-col gap-1.5 px-2">
         {kids.map((k, i) => {
@@ -432,7 +477,7 @@ function CircuitEditor(props: {
                 {ex ? <ExerciseMedia exercise={ex} variant="thumb" className="h-10 w-10 shrink-0 rounded-[8px]" /> : <span className="h-10 w-10 shrink-0" />}
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[15px] font-semibold">
-                    <span className="mr-1.5 font-mono text-[12px] text-faint">{String.fromCharCode(97 + i)}</span>
+                    <span className="mr-1.5 font-label text-[14px] text-faint">{String.fromCharCode(97 + i)}</span>
                     {ex?.name ?? t('workout.unknown')}
                   </span>
                   <span className="meta block truncate">{circuitDose(k, t)}</span>
@@ -449,28 +494,29 @@ function CircuitEditor(props: {
               </div>
               <div className="mt-2 flex items-center gap-2">
                 <div className="flex-1">
-                  <ModeSwitch item={k} small onChange={(p) => patchKid(k.id, p)} />
+                  <ModeSwitch item={k} small onChange={(p) => (p.workSec && row !== 'kid:' + k.id && toggle('kid:' + k.id), patchKid(k.id, p))} />
                 </div>
-                {k.workSec ? (
+                {!k.workSec && (
                   <input
-                    className="field w-20 px-2 py-1.5 text-center font-mono"
-                    type="number"
-                    inputMode="numeric"
-                    min={5}
-                    step={5}
-                    value={k.workSec}
-                    aria-label={t('editor.workSec')}
-                    onChange={(e) => patchKid(k.id, { workSec: Math.max(5, Number(e.target.value) || 5) })}
-                  />
-                ) : (
-                  <input
-                    className="field w-20 px-2 py-1.5 text-center font-mono"
+                    className="field w-20 px-2 py-1.5 text-center font-label text-[19px] font-semibold"
                     value={k.reps}
                     aria-label={t('editor.reps')}
                     onChange={(e) => patchKid(k.id, { reps: e.target.value })}
                   />
                 )}
               </div>
+              {!!k.workSec && (
+                <div className="-mx-2 -mb-2 mt-1">
+                  <DurationRow
+                    label={t('editor.workSec')}
+                    min={5}
+                    value={k.workSec}
+                    open={row === 'kid:' + k.id}
+                    onToggle={() => toggle('kid:' + k.id)}
+                    onChange={(v) => patchKid(k.id, { workSec: v })}
+                  />
+                </div>
+              )}
             </li>
           )
         })}
@@ -485,20 +531,52 @@ function CircuitEditor(props: {
   )
 }
 
-function NumField({ label, value, onChange, step = 1 }: { label: string; value: number; onChange: (v: number) => void; step?: number }) {
+/** A settings row: label on the left, its control on the right. */
+function SettingRow({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <label>
-      <span className="label">{label}</span>
-      <input className="field mt-1 px-2 text-center font-mono" type="number" inputMode="numeric" min={0} step={step} value={value} onChange={(e) => onChange(Math.max(0, Number(e.target.value) || 0))} />
-    </label>
+    <div className="flex min-h-[52px] items-center justify-between gap-3 px-3">
+      <span className="text-[15px]">{label}</span>
+      {children}
+    </div>
   )
 }
 
-function TextField(props: { label: string; value: string; onChange: (v: string) => void; inputMode?: 'decimal' | 'text' }) {
+/** − n + */
+function Stepper({ value, onChange, min = 0, max = 99 }: { value: number; onChange: (v: number) => void; min?: number; max?: number }) {
+  const { t } = useI18n()
+  const set = (v: number) => {
+    haptic('tick')
+    onChange(Math.min(max, Math.max(min, v)))
+  }
+  const btn = 'flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.08] text-[20px] leading-none active:bg-white/15 disabled:opacity-30'
   return (
-    <label>
-      <span className="label">{props.label}</span>
-      <input className="field mt-1 px-2 text-center font-mono" value={props.value} inputMode={props.inputMode} onChange={(e) => props.onChange(e.target.value)} />
+    <div className="flex items-center gap-1">
+      <button type="button" className={btn} aria-label={t('editor.fewer')} disabled={value <= min} onClick={() => set(value - 1)}>
+        −
+      </button>
+      <span className="w-9 text-center font-label text-[22px] font-semibold tabular-nums" aria-live="polite">
+        {value}
+      </span>
+      <button type="button" className={btn} aria-label={t('editor.more')} disabled={value >= max} onClick={() => set(value + 1)}>
+        +
+      </button>
+    </div>
+  )
+}
+
+/** A bare input on the right of a row ("8-12", "60 kg"). */
+function ValueInput(props: { value: string; onChange: (v: string) => void; placeholder?: string; suffix?: string; inputMode?: 'decimal' | 'text' }) {
+  return (
+    <label className="flex items-baseline gap-1">
+      <input
+        className="w-24 bg-transparent text-right font-label text-[20px] font-semibold outline-none placeholder:text-faint focus:text-blue"
+        value={props.value}
+        placeholder={props.placeholder ?? '0'}
+        inputMode={props.inputMode}
+        onFocus={(e) => e.target.select()}
+        onChange={(e) => props.onChange(e.target.value)}
+      />
+      {props.suffix && <span className="font-label text-[15px] font-semibold text-dim">{props.suffix}</span>}
     </label>
   )
 }

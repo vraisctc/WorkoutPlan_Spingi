@@ -95,7 +95,7 @@ export function ExerciseList({ onPick, picked, order }: { onPick: (e: Exercise) 
                 </span>
                 {order ? (
                   order.includes(e.id) ? (
-                    <span className="mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue font-mono text-[13px] font-bold text-white">
+                    <span className="mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue font-label text-[15px] font-bold text-white">
                       {order.indexOf(e.id) + 1}
                     </span>
                   ) : (

@@ -21,7 +21,8 @@ With no Supabase keys, the app runs in **on-device mode**: the library, workouts
    4. `004_follows.sql`
    5. `005_workout_timer.sql`
    6. `006_push.sql`
-   7. `002_grants.sql` again
+   7. `007_delete_account.sql`
+   8. `002_grants.sql` again
 3. Authentication → Sign In / Providers → **Email**: keep it enabled and turn **Confirm email** off, then save.
    The app signs in with email + password and sends no emails. On iPhone an email link opens Safari, and a Safari login doesn't carry over to the Home Screen app.
 4. Copy `.env.example` to `.env.local` and fill in the Project URL and anon key (Project Settings → API).
@@ -50,6 +51,8 @@ With no Supabase keys, the app runs in **on-device mode**: the library, workouts
 4. Fill in the URL and secret in a copy of `supabase/push-setup.sql` (name it `*.local.sql`, which git ignores) and run it: it turns on `pg_cron` and `pg_net` and checks for due alerts every 5 seconds.
 5. On the iPhone: open SPINGI from the Home Screen, start a workout, timer button → **Alert me when time is up**.
 
+**Delete account (v7):** run `007_delete_account.sql`, then `002_grants.sql`, **before** deploying the app that has the button. Profile → **Delete account** removes the user's files (photo, exercise videos), then calls `delete_my_account()`, which deletes their login; their profile, workouts, history, follows and devices go with it (`on delete cascade`). Copies friends made of their workouts stay. 007 also lets people list their own exercise videos, so the app can remove them. On-device mode has **Erase data on this device** instead.
+
 There is no "forgot password" flow yet. It needs email sending, which on Supabase means setting up your own SMTP first.
 
 ## Deploy (Vercel)
@@ -73,7 +76,9 @@ On iPhone: open the URL in Safari → Share → **Add to Home Screen**.
 
 ## Circuits and the workout timer
 
-- **Timed exercises:** in the editor, open an exercise and switch **Reps | Time** to give each set a work time instead of reps.
+- **Editor:** open an exercise for a list of settings (Target Reps | Time, Sets, Reps or Work time, Weight, the two rests, RPE, Notes). Times are set on a minutes : seconds wheel and read as "45s", "1:30" or "5 min".
+- **Timed exercises:** switch **Target** to **Time** to give each set a work time instead of reps.
+- **Timed warm-up:** a warm-up can have a time. In the player it shows the dial with **Start 5 min**, logs itself when the countdown ends and moves on.
 - **Circuits:** **+ Circuit** lets you pick 3 or more exercises in order. Each one is reps or time. You also set the rounds, a short rest between exercises and a longer rest after each round. In the player the circuit runs exercise by exercise, round by round; its logs use the round as the set number.
 - **Rests:** each exercise has a rest **between sets** and a rest **after the exercise**, before the next one (0 skips it; by default it is the same as between sets).
 - **Workout timer:** chosen per workout in the editor (Off / Auto / On tap). The timer button in the player changes it for that session only.
@@ -132,7 +137,7 @@ npm run test:rls
   - Italian text: every key is present, placeholders and plurals match
   - Italian steps: every English step has a translation
   - circuits (resume position, rounds) and the timer flow (what comes next, which rest)
-- **`npm run test:rls`** runs 001 → 002 → v1 seed data → 003 → 002 → 004 → 002 → 005 → 002 → 006 → 002 in an in-memory Postgres. It then checks both conversions and every access rule (followers vs strangers, follow back, sharing only to followers, unfollow and remove, profile pictures, share links, anonymous access).
+- **`npm run test:rls`** runs 001 → 002 → v1 seed data → 003 → 002 → 004 → 002 → 005 → 002 → 006 → 002 → 007 → 002 in an in-memory Postgres. It then checks both conversions and every access rule (followers vs strangers, follow back, sharing only to followers, unfollow and remove, profile pictures, share links, anonymous access, account deletion).
 
 ## Layout
 

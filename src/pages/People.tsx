@@ -40,7 +40,7 @@ export default function People() {
             className={cx('relative pb-2 text-[17px] font-semibold', k === which ? 'text-chalk' : 'text-faint')}
           >
             {t(k === 'followers' ? 'profile.followers' : 'profile.following')}
-            {people.data && <span className="ml-1.5 font-mono text-[13px] text-faint">{people.data[k].length}</span>}
+            {people.data && <span className="ml-1.5 font-label text-[15px] text-faint">{people.data[k].length}</span>}
             {k === which && <span className="absolute inset-x-0 bottom-0 h-[3px] rounded-full bg-[image:var(--brand)]" />}
           </NavLink>
         ))}

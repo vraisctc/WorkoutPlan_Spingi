@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
-import { Link, useParams } from 'react-router-dom'
+import { useParams } from 'react-router-dom'
+import { PanelLink } from '../components/PanelLink'
 import { ExerciseMedia } from '../components/ExerciseMedia'
 import { Empty, Page, Skeleton } from '../components/Page'
 import { db } from '../lib/db'
@@ -36,9 +37,9 @@ export default function ExerciseDetail() {
       compact
       action={
         canEdit && (
-          <Link className="btn btn-bar" to={`/exercise/edit/${custom.data!.id}`}>
+          <PanelLink className="btn btn-bar" to={`/exercise/edit/${custom.data!.id}`}>
             {t('edit')}
-          </Link>
+          </PanelLink>
         )
       }
     >
@@ -55,7 +56,7 @@ export default function ExerciseDetail() {
           <ol className="glass flex flex-col gap-3 px-4 py-4">
             {details.instructions.map((s, i) => (
               <li key={i} className="flex gap-3 leading-relaxed">
-                <span className="w-5 shrink-0 pt-0.5 font-mono text-[14px] text-faint">{i + 1}</span>
+                <span className="w-5 shrink-0 pt-0.5 font-label text-[16px] text-faint">{i + 1}</span>
                 <span>{s}</span>
               </li>
             ))}
@@ -101,7 +102,7 @@ function History({ exerciseRef }: { exerciseRef: string }) {
   return (
     <section className="mt-6">
       <h2 className="label mb-2">{t('exercise.recent')}</h2>
-      <ul className="glass px-4 py-1 font-mono text-[15px]">
+      <ul className="glass px-4 py-1 font-label text-[17px]">
         {logs.data.map((l) => (
           <li key={l.id} className="flex h-10 items-center justify-between text-dim">
             <span>{new Date(l.doneAt).toLocaleDateString(lang)}</span>

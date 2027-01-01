@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
-import { BottomNav } from './components/BottomNav'
+import { BottomNav, TAB_ROOT } from './components/BottomNav'
+import { panelCommitted } from './lib/panel'
 import { useAuth } from './lib/auth'
 import { useT } from './lib/i18n'
 import CustomExerciseForm from './pages/CustomExerciseForm'
@@ -19,7 +20,21 @@ export default function App() {
   const { cloud, ready, session } = useAuth()
   const loc = useLocation()
   const t = useT()
-  useScrollMemory(loc.pathname)
+  const forget = useScrollMemory(loc.pathname)
+  // A panel transition waits for the new screen to be in the DOM before it animates.
+  useLayoutEffect(() => {
+    panelCommitted()
+  }, [loc.key])
+  // Re-tapping the current tab remounts its screen (clears search, filters, open rows).
+  const [rootKey, setRootKey] = useState(0)
+  useEffect(() => {
+    const reset = (e: Event) => {
+      forget((e as CustomEvent<string>).detail)
+      setRootKey((k) => k + 1)
+    }
+    window.addEventListener(TAB_ROOT, reset)
+    return () => window.removeEventListener(TAB_ROOT, reset)
+  }, [forget])
 
   if (!ready) return null
   if (cloud && !session) {
@@ -34,7 +49,7 @@ export default function App() {
   const focused = loc.pathname.startsWith('/train/') || loc.pathname.startsWith('/workout/')
   return (
     <>
-      <Routes>
+      <Routes key={rootKey}>
         <Route path="/" element={<Today />} />
         <Route path="/workouts" element={<Workouts />} />
         <Route path="/workout/new" element={<WorkoutEditor />} />
@@ -60,9 +75,10 @@ export default function App() {
   )
 }
 
-/** Each path keeps its own scroll position, so switching tabs returns you where you were. */
+/** Each path keeps its own scroll position, so switching tabs returns you where you were. Returns `forget(path)`. */
 function useScrollMemory(path: string) {
   const saved = useRef(new Map<string, number>())
+  const [forget] = useState(() => (p: string) => void saved.current.delete(p))
   const current = useRef(path)
   useLayoutEffect(() => {
     const onScroll = () => saved.current.set(current.current, window.scrollY)
@@ -73,4 +89,5 @@ function useScrollMemory(path: string) {
     current.current = path
     window.scrollTo(0, saved.current.get(path) ?? 0)
   }, [path])
+  return forget
 }

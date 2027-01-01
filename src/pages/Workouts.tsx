@@ -1,6 +1,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
+import { PanelLink } from '../components/PanelLink'
+import { usePanelNav } from '../lib/panel'
 import { Avatar } from '../components/Avatar'
 import { Empty, ErrorNote, Page, Skeleton } from '../components/Page'
 import { Sheet, useSheetValue } from '../components/Sheet'
@@ -12,6 +14,7 @@ import { copyWorkout, deleteWorkout } from '../lib/repo'
 import type { Workout } from '../lib/types'
 import { cx } from '../lib/util'
 import { ShareSheet } from './ShareSheet'
+import { WorkoutDone } from '../components/WorkoutDone'
 
 type Tab = 'overview' | 'details'
 
@@ -28,6 +31,7 @@ export default function Workouts() {
   const shared = list.filter((w) => w.sharedWithMe).sort(byWeek)
   const selected = list.find((w) => w.id === params.get('w')) ?? mine[0] ?? shared[0]
   const tab: Tab = params.get('tab') === 'details' ? 'details' : 'overview'
+  const done = params.get('done')
   const go = (next: { w?: string; tab?: Tab }) =>
     setParams({ w: next.w ?? selected?.id ?? '', ...((next.tab ?? tab) === 'details' ? { tab: 'details' } : {}) }, { replace: true })
   const [menuFor, setMenuFor] = useState<Workout | null>(null)
@@ -50,11 +54,12 @@ export default function Workouts() {
     <Page
       title={t('workouts.title')}
       action={
-        <Link to="/workout/new" className="btn btn-bar">
+        <PanelLink to="/workout/new" className="btn btn-bar">
           {t('workouts.new')}
-        </Link>
+        </PanelLink>
       }
     >
+      {done && <WorkoutDone key={done} sessionId={done} onClose={() => go({})} />}
       <Tabs tab={tab} onChange={(next) => go({ tab: next })} />
       <ErrorNote error={workouts.error} />
       {workouts.isLoading && !list.length ? (
@@ -130,9 +135,9 @@ function Details({ w, onShare }: { w: Workout; onShare: () => void }) {
                 {t('share')}
               </button>
             )}
-            <Link className="btn btn-sm" to={`/workout/${w.id}/edit`}>
+            <PanelLink className="btn btn-sm" to={`/workout/${w.id}/edit`}>
               {t('edit')}
-            </Link>
+            </PanelLink>
           </div>
         )}
       </div>
@@ -154,7 +159,7 @@ function Details({ w, onShare }: { w: Workout; onShare: () => void }) {
 function ActionSheet({ w, open, onClose, onShare }: { w: Workout; open: boolean; onClose: () => void; onShare: () => void }) {
   const { t } = useI18n()
   const { cloud } = useAuth()
-  const nav = useNavigate()
+  const { forward } = usePanelNav()
   const qc = useQueryClient()
   const refresh = () => qc.invalidateQueries({ queryKey: ['workouts'] })
   const copy = useMutation({
@@ -162,7 +167,7 @@ function ActionSheet({ w, open, onClose, onShare }: { w: Workout; open: boolean;
     onSuccess: (c) => {
       refresh()
       onClose()
-      nav(`/workout/${c.id}/edit`)
+      forward(`/workout/${c.id}/edit`)
     },
   })
   const remove = useMutation({
@@ -183,9 +188,9 @@ function ActionSheet({ w, open, onClose, onShare }: { w: Workout; open: boolean;
           </button>
         ) : (
           <>
-            <Link className={item} to={`/workout/${w.id}/edit`} onClick={onClose}>
+            <PanelLink className={item} to={`/workout/${w.id}/edit`} onClick={onClose}>
               {t('edit')}
-            </Link>
+            </PanelLink>
             {cloud && (
               <button className={item} onClick={onShare}>
                 {t('share')}

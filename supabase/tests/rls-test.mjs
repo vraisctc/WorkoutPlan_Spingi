@@ -374,4 +374,33 @@ for (const t of ['push_subscriptions', 'push_alarms']) check(`anon denied table 
 check('anon cannot save a device', await throws(() => asAnon(`select save_push_subscription('https://x/2', 'k', 'a')`)))
 check('anon cannot dispatch', await throws(() => asAnon(`select dispatch_push_alarms()`)))
 
+// ───────── v7: delete your own account (007) ─────────
+await db.exec('reset role')
+await db.exec(sql('007_delete_account.sql'))
+const after007 = await privileges()
+check('007 re-runs (idempotent)', !(await throws(() => db.exec(sql('007_delete_account.sql')))) && (await privileges()) === after007)
+check('002 re-runs after 007 (no change)', !(await throws(() => db.exec(sql('002_grants.sql')))) && (await privileges()) === after007)
+check('anon cannot delete an account', await throws(() => asAnon(`select delete_my_account()`)))
+// Every row that points at a profile, counted per user.
+const refs = (await asAdmin(`select kcu.table_name t, kcu.column_name c from information_schema.table_constraints tc
+  join information_schema.key_column_usage kcu on kcu.constraint_schema = tc.constraint_schema and kcu.constraint_name = tc.constraint_name
+  join information_schema.constraint_column_usage ccu on ccu.constraint_schema = tc.constraint_schema and ccu.constraint_name = tc.constraint_name
+  where tc.constraint_type = 'FOREIGN KEY' and tc.table_schema = 'public' and ccu.table_name = 'profiles'`)).rows
+const owned = async (who) => {
+  let n = (await asAdmin(`select count(*)::int n from profiles where id='${who}'`)).rows[0].n
+  for (const r of refs) n += (await asAdmin(`select count(*)::int n from public.${r.t} where ${r.c}='${who}'`)).rows[0].n
+  return n
+}
+await as(ALICE, `select save_push_subscription('https://push.example/alice', 'k', 'a')`)
+await as(ALICE, `insert into push_alarms (fire_at, title) values (now() + interval '1 hour', 'x') on conflict (user_id) do update set fire_at = excluded.fire_at`)
+const bobBefore = await owned(BOB)
+check('alice has data before deleting', refs.length >= 8 && (await owned(ALICE)) > 5)
+check('copy points at alice workout', (await asAdmin(`select w.owner_id from workouts c join workouts w on w.id = c.source_workout_id where c.id='${COPY}'`)).rows[0]?.owner_id === ALICE)
+check('user deletes own account', !(await throws(() => as(ALICE, `select delete_my_account()`))))
+check('auth user is gone', (await asAdmin(`select count(*)::int n from auth.users where id='${ALICE}'`)).rows[0].n === 0)
+check('all their rows are gone (profile, workouts, follows, shares, logs, devices, alarms…)', (await owned(ALICE)) === 0)
+check('a copy someone made survives, unlinked', (await asAdmin(`select source_workout_id from workouts where id='${COPY}'`)).rows[0]?.source_workout_id === null)
+check('other users are untouched', (await asAdmin(`select count(*)::int n from auth.users`)).rows[0].n === 4 && (await owned(BOB)) <= bobBefore && (await owned(BOB)) > 0)
+check('it takes no target: only the caller can be deleted', (await asAdmin(`select pronargs from pg_proc where proname = 'delete_my_account'`)).rows.map((r) => r.pronargs).join() === '0')
+
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED'); process.exit(fails ? 1 : 0)

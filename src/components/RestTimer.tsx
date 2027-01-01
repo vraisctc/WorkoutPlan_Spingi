@@ -89,7 +89,7 @@ export function TimerBar(props: {
         )}
         <div className="relative flex min-h-[54px] items-center gap-2 py-1.5 pr-1.5 pl-5">
           <span className="label">{work ? t('timer.work') : t('timer.rest')}</span>
-          <span className={`flex-1 font-mono text-[26px] font-semibold tabular-nums ${ended ? 'brand-text' : ''}`}>
+          <span className={`flex-1 font-label text-[30px] font-semibold tabular-nums ${ended ? 'brand-text' : ''}`}>
             {!timer ? formatDuration((now - clock!) / 1000) : ended && !props.onContinue ? t('timer.go') : formatDuration(left)}
           </span>
           {timer && !ended && (

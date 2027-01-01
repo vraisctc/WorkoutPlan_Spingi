@@ -1,3 +1,5 @@
+import '@fontsource/barlow-condensed/500.css'
+import '@fontsource/barlow-condensed/600.css'
 import '@fontsource/barlow-condensed/600-italic.css'
 import '@fontsource/barlow-condensed/700-italic.css'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'

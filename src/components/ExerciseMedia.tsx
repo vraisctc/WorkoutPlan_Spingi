@@ -65,7 +65,7 @@ export function ExerciseMedia({ exercise, className, variant = 'full' }: Props) 
 function Placeholder({ exercise, className }: { exercise: Exercise; className?: string }) {
   return (
     <div className={cx('glass relative flex items-end overflow-hidden rounded-[12px] p-2', className)}>
-      <span className="font-mono text-[10px] leading-tight tracking-wider text-faint uppercase">{exercise.primary[0] ?? exercise.category}</span>
+      <span className="font-label text-[12px] leading-tight tracking-wider text-faint uppercase">{exercise.primary[0] ?? exercise.category}</span>
     </div>
   )
 }

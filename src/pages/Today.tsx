@@ -1,11 +1,13 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
+import { PanelLink } from '../components/PanelLink'
+import { usePanelNav } from '../lib/panel'
 import { InstallTile } from '../components/InstallTile'
 import { Mascot } from '../components/Mascot'
 import { Empty, ErrorNote, Page, Skeleton } from '../components/Page'
-import { WorkoutDone } from '../components/WorkoutDone'
 import { FloatingAction, WorkoutCard } from '../components/WorkoutBits'
+import { useAuth } from '../lib/auth'
 import { db } from '../lib/db'
 import { useWorkouts } from '../lib/hooks'
 import { useI18n, weekdayNames } from '../lib/i18n'
@@ -14,11 +16,11 @@ import { isoWeekday } from '../lib/util'
 export default function Today() {
   const { t, lang } = useI18n()
   const workouts = useWorkouts()
+  const { cloud } = useAuth()
   const nav = useNavigate()
   const active = useLiveQuery(() => db.active.get('active'))
   const recent = useLiveQuery(() => db.sessions.orderBy('startedAt').reverse().limit(8).toArray()) ?? []
-  const [params, setParams] = useSearchParams()
-  const justDone = params.get('done')
+  const { forward } = usePanelNav()
   const wd = isoWeekday()
   const list = workouts.data ?? []
   const today = list.filter((w) => w.weekdays.includes(wd) && w.items.length)
@@ -34,8 +36,7 @@ export default function Today() {
       lead={<img src="/brand/wordmark.webp" alt="SPINGI" width={76} height={24} className="h-6 w-auto mix-blend-screen" />}
       before={<Mascot />}
     >
-      {justDone && <WorkoutDone sessionId={justDone} onClose={() => setParams({}, { replace: true })} />}
-      <InstallTile />
+      {!cloud && <InstallTile />}
       <ErrorNote error={workouts.error} />
       {resume && (
         <div className="mb-6">
@@ -53,7 +54,7 @@ export default function Today() {
               }),
             })}
             action={<span className="btn btn-sm shrink-0 bg-white/90 text-ink">{t('today.resume')}</span>}
-            onSelect={() => nav(`/train/${resume.workoutId}`)}
+            onSelect={() => forward(`/train/${resume.workoutId}`)}
           />
         </div>
       )}
@@ -78,9 +79,9 @@ export default function Today() {
         </div>
       ) : (
         <Empty title={t('today.emptyTitle')}>
-          <Link className="text-chalk underline" to="/workout/new">
+          <PanelLink className="text-chalk underline" to="/workout/new">
             {t('today.build')}
-          </Link>{' '}
+          </PanelLink>{' '}
           {t('today.orShare')}
         </Empty>
       )}

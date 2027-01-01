@@ -104,4 +104,10 @@ begin
     revoke execute on function public.dispatch_push_alarms() from anon, authenticated, public;
     grant execute on function public.drop_push_subscriptions(text, text[]) to anon, authenticated;
   end if;
+
+  -- v7: delete your own account (after 007).
+  if to_regprocedure('public.delete_my_account()') is not null then
+    revoke execute on function public.delete_my_account() from anon, public;
+    grant execute on function public.delete_my_account() to authenticated;
+  end if;
 end $$;

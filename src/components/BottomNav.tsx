@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { haptic } from '../lib/haptics'
 import { useScrollingDown } from '../lib/hooks'
 import { useT } from '../lib/i18n'
 import { cx } from '../lib/util'
@@ -36,6 +37,9 @@ const ICONS: Record<string, ReactNode> = {
   ),
 }
 
+/** Fired when the current tab is tapped again; `App` remounts the screen so its state resets. */
+export const TAB_ROOT = 'spingi:tab-root'
+
 const TABS = [
   { to: '/', key: 'today', match: (p: string) => p === '/' },
   { to: '/workouts', key: 'workouts', match: (p: string) => p.startsWith('/workouts') },
@@ -56,8 +60,16 @@ export function BottomNav() {
   const t = useT()
   const hidden = useScrollingDown()
   const navigate = useNavigate()
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
   const active = TABS.findIndex((x) => x.match(pathname))
+  // Tapping the tab you're on: back to the top of that section's first screen, filters cleared.
+  const toRoot = (i: number) => {
+    const to = TABS[i].to
+    haptic('tap')
+    if (pathname !== to || search) navigate(to, { replace: true })
+    window.dispatchEvent(new CustomEvent(TAB_ROOT, { detail: to }))
+    requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: 'smooth' }))
+  }
   const [sel, setSel] = useState(active)
   useEffect(() => setSel(active), [active])
 
@@ -155,7 +167,7 @@ export function BottomNav() {
   return (
     <nav
       aria-label={t('nav.main')}
-      className={cx('fixed inset-x-0 bottom-0 z-30 px-4 transition-transform duration-300 ease-out', hidden && 'translate-y-[calc(100%+12px)]')}
+      className={cx('bottom-nav fixed inset-x-0 bottom-0 z-30 px-4 transition-transform duration-300 ease-out', hidden && 'translate-y-[calc(100%+12px)]')}
       style={{ paddingBottom: 'max(env(safe-area-inset-bottom), 12px)' }}
     >
       <ul
@@ -177,7 +189,10 @@ export function BottomNav() {
           const i = nearest(st.current.px)
           settle(i)
           setSel(i)
-          if (i !== active) navigate(TABS[i].to)
+          if (i !== active) {
+            haptic('tap')
+            navigate(TABS[i].to)
+          } else toRoot(i)
         }}
         onPointerCancel={() => st.current.drag && settle(sel)}
       >
